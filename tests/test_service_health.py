@@ -1,14 +1,16 @@
 from tools import service_health as sh
 
+OK = {"Status": "running", "OOMKilled": False, "StartedAt": "2026-12-15T08:41:16.5Z"}
+
 
 def fake_docker(*args):
     if args[0] == "ps":
-        return [{"Names": "cart"}, {"Names": "recommendation"}, {"Names": "flagd"}]
+        return [{"Names": n} for n in ("cart", "checkout", "recommendation", "flagd")]
     if args[0] == "inspect":
-        ok = {"Status": "running", "OOMKilled": False, "StartedAt": "2026-12-15T08:41:16.5Z"}
         return [
-            {"Name": "/cart", "State": ok, "RestartCount": 0},
-            {"Name": "/recommendation", "State": ok, "RestartCount": 2},
+            {"Name": "/cart", "State": OK, "RestartCount": 0},
+            {"Name": "/checkout", "State": OK, "RestartCount": 0},
+            {"Name": "/recommendation", "State": OK, "RestartCount": 2},
         ]
 
 
@@ -16,8 +18,8 @@ def fake_prom(query):
     if "resets" in query:
         return {"recommendation": 2.0}
     if "cpu" in query:
-        return {"cart": 0.6, "recommendation": 6.5}
-    return {"cart": 75.0, "recommendation": 40.0}
+        return {"cart": 0.6, "checkout": 3.7, "recommendation": 6.5}
+    return {"cart": 75.0, "checkout": 91.0, "recommendation": 40.0}
 
 
 def fake_logs(name, minutes):
@@ -29,40 +31,109 @@ def fake_logs(name, minutes):
     ]
 
 
-def test_crash_loop_found_and_flags_hidden(monkeypatch):
+BASELINE = {
+    "cart": {"cpu_pct_avg": 0.7, "cpu_pct_max": 0.9, "mem_pct_avg": 70.0, "mem_pct_max": 80.0},
+    "checkout": {"cpu_pct_avg": 3.65, "cpu_pct_max": 4.51, "mem_pct_avg": 76.0, "mem_pct_max": 95.0},
+    "recommendation": {"cpu_pct_avg": 1.5, "cpu_pct_max": 1.96, "mem_pct_avg": 35.0, "mem_pct_max": 39.0},
+}
+
+
+def run(monkeypatch, baseline=BASELINE, prom=fake_prom):
     monkeypatch.setattr(sh, "_docker", fake_docker)
-    monkeypatch.setattr(sh, "instant_query", fake_prom)
+    monkeypatch.setattr(sh, "instant_query", prom)
     monkeypatch.setattr(sh, "_container_logs", fake_logs)
-    monkeypatch.setattr(sh, "_load_normal", lambda: {
-        "cart": {"cpu_pct_avg": 0.7, "cpu_pct_max": 0.9, "mem_pct_max": 80.0},
-        "recommendation": {"cpu_pct_avg": 1.5, "cpu_pct_max": 1.96, "mem_pct_max": 39.0},
-    })
+    monkeypatch.setattr(sh, "_load_normal", lambda: baseline)
+    return sh.get_service_health()
 
-    result = sh.get_service_health()
-    by_name = {s["service"]: s for s in result["services"]}
 
-    assert "flagd" not in by_name
-    assert result["unhealthy"] == ["recommendation"]
-    clues = by_name["recommendation"]["crash_clues"]
+def test_output_shape(monkeypatch):
+    result = run(monkeypatch)
+    assert set(result) == {"summary", "unusual", "normal", "suppressed_noise"}
+    assert result["summary"] == "1 of 3 services looks unusual"
+    assert result["normal"] == ["cart", "checkout"]  # names only, no numbers
+    assert [u["service"] for u in result["unusual"]] == ["recommendation"]
+
+
+def test_flag_system_hidden(monkeypatch):
+    result = run(monkeypatch)
+    assert "flagd" not in str(result)
+    assert "feature_flag" not in str(result)
+
+
+def test_crash_loop_details_with_baselines(monkeypatch):
+    rec = run(monkeypatch)["unusual"][0]
+    assert rec["reasons"] == [
+        "restarted 2x in the last 15 min (baseline: 0)",
+        "crash messages in recent logs (see crash_clues)",
+        "cpu 6.5% of a core vs baseline avg 1.5% (4.3x)",
+    ]
+    assert rec["restarts_in_window"] == {"now": 2, "baseline": 0}
+    assert rec["cpu_pct_of_core"] == {"now": 6.5, "baseline_avg": 1.5, "baseline_max": 1.96}
+    # memory 40% vs max 39%: shown for context, but not clearly above, so no reason
+    assert rec["mem_pct_of_limit"] == {"now": 40.0, "baseline_avg": 35.0, "baseline_max": 39.0}
+
+    clues = rec["crash_clues"]
     assert len(clues) == 1                      # repeats grouped into one clue
     assert "OutOfMemoryError" in clues[0]["message"]
     assert clues[0]["count"] == 2
     assert clues[0]["last_seen"] == "2026-12-15T08:41:15Z"
+
+
+def test_noise_reported_separately(monkeypatch):
+    result = run(monkeypatch)
+    clues = result["unusual"][0]["crash_clues"]
     assert not any("JAVA_TOOL_OPTIONS" in c["message"] for c in clues)
-    assert not any("feature_flag" in c["message"] for c in clues)
-    assert "crash_clues" not in by_name["cart"]  # 75% memory is normal for cart
-    assert result["unusual"] == ["recommendation"]  # cpu 6.5 vs normal 1.5
+    assert len(result["suppressed_noise"]) == 1
+    noise = result["suppressed_noise"][0]
+    assert noise["service"] == "recommendation"
+    assert "JAVA_TOOL_OPTIONS" in noise["message"]
+
+
+def test_checkout_high_memory_within_its_baseline_is_normal(monkeypatch):
+    # 91% of limit looks scary, but checkout's own healthy max is 95%
+    result = run(monkeypatch)
+    assert "checkout" in result["normal"]
+    assert "checkout" not in [u["service"] for u in result["unusual"]]
+
+
+def test_all_normal_summary(monkeypatch):
+    def calm(query):
+        if "resets" in query:
+            return {}
+        return {"cart": 0.6, "checkout": 3.7, "recommendation": 1.4} if "cpu" in query else \
+            {"cart": 75.0, "checkout": 91.0, "recommendation": 36.0}
+
+    result = run(monkeypatch, prom=calm)
+    assert result["summary"] == "All 3 services look normal compared with baseline"
+    assert result["unusual"] == []
+    assert result["normal"] == ["cart", "checkout", "recommendation"]
+    assert result["suppressed_noise"] == []
+
+
+def test_missing_baseline_is_said(monkeypatch):
+    result = run(monkeypatch, baseline={})
+    assert "no baseline file" in result["summary"]
+    rec = result["unusual"][0]
+    assert "cpu_pct_of_core" not in rec        # no number without its baseline
+    assert "mem_pct_of_limit" not in rec
+
 
 def test_compare_rules():
     normal = {"cpu_pct_avg": 1.5, "cpu_pct_max": 1.96, "mem_pct_max": 99.3}
     # real leak numbers: CPU jump is flagged
     assert sh._compare({"cpu_pct_of_core": 6.5, "mem_pct_of_limit": 38.0}, normal) == [
-        "cpu 4.3x normal (6.5% vs 1.5%)"
+        "cpu 6.5% of a core vs baseline avg 1.5% (4.3x)"
     ]
+    # just over 1.5x and 2 points above: flagged
+    assert sh._compare({"cpu_pct_of_core": 3.6, "mem_pct_of_limit": 38.0}, normal) != []
     # high memory that is normal for this service: not flagged
     assert sh._compare({"cpu_pct_of_core": 1.8, "mem_pct_of_limit": 99.0}, normal) == []
     # tiny numbers: 0.2% -> 0.6% is "3x" but not meaningful
     tiny = {"cpu_pct_avg": 0.2, "cpu_pct_max": 0.3, "mem_pct_max": 50.0}
     assert sh._compare({"cpu_pct_of_core": 0.6, "mem_pct_of_limit": 40.0}, tiny) == []
+    # memory clearly above its own max is flagged, even if far from the limit
+    assert sh._compare({"cpu_pct_of_core": 0.2, "mem_pct_of_limit": 60.0}, tiny) == [
+        "memory 60.0% of limit vs baseline max 50.0%"
+    ]
     # no baseline: no judgement
     assert sh._compare({"cpu_pct_of_core": 50.0, "mem_pct_of_limit": 90.0}, None) == []

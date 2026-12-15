@@ -1,4 +1,8 @@
-"""get_service_health: one-call overview of every shop service."""
+"""get_service_health: one-call overview of every shop service.
+
+Only services that look unusual get details; the rest are listed by name.
+Every number shown sits next to the service's own baseline value.
+"""
 import json
 import re
 import subprocess
@@ -12,6 +16,10 @@ CRASH_WORDS = re.compile(
 )
 FLAG_WORDS = re.compile(r"feature_flag|flagd", re.IGNORECASE)
 NOISE = re.compile(r"JAVA_TOOL_OPTIONS|sun\.misc\.Unsafe|restricted method", re.IGNORECASE)
+
+CPU_RATIO = 1.5     # unusual: CPU over 1.5x its baseline average...
+CPU_MIN_GAP = 2.0   # ...and at least 2 points above it (ignores 0.6% -> 1.0% jitter)
+MEM_MARGIN = 5.0    # unusual: memory clearly (5 points) above its own baseline max
 
 
 def _docker(*args: str) -> list[dict]:
@@ -33,21 +41,28 @@ def _container_logs(name: str, minutes: int) -> list[str]:
     return sorted((out.stdout + out.stderr).splitlines())
 
 
-def _crash_clues(name: str, minutes: int, limit: int = 3) -> list[dict]:
-    seen: dict[str, dict] = {}
+def _scan_logs(name: str, minutes: int, limit: int = 3) -> tuple[list[dict], list[dict]]:
+    """Return (crash clues, suppressed noise) from the container's recent logs.
+
+    Noise = lines that contain crash words but are known to be harmless.
+    Flag-system lines are dropped entirely: the agent never sees them.
+    """
+    clues: dict[str, dict] = {}
+    noise: dict[str, dict] = {}
     for line in _container_logs(name, minutes):
         stamp, _, msg = line.partition(" ")
         msg = msg.strip()
-        if not CRASH_WORDS.search(msg) or FLAG_WORDS.search(msg) or NOISE.search(msg):
+        if not CRASH_WORDS.search(msg) or FLAG_WORDS.search(msg):
             continue
-        clue = seen.setdefault(msg[:200], {"message": msg[:200], "count": 0})
-        clue["count"] += 1
-        clue["last_seen"] = stamp[:19] + "Z"
-    return sorted(seen.values(), key=lambda c: c["last_seen"])[-limit:]
+        bucket = noise if NOISE.search(msg) else clues
+        entry = bucket.setdefault(msg[:200], {"message": msg[:200], "count": 0})
+        entry["count"] += 1
+        entry["last_seen"] = stamp[:19] + "Z"
 
-CPU_RATIO = 2.0     # flag CPU above 2x normal...
-CPU_MIN_GAP = 2.0   # ...and at least 2 percentage points above normal
-MEM_MARGIN = 5.0    # flag memory 5 points above the healthy peak
+    def latest(found: dict[str, dict]) -> list[dict]:
+        return sorted(found.values(), key=lambda c: c["last_seen"])[-limit:]
+
+    return latest(clues), latest(noise)
 
 
 def _load_normal() -> dict:
@@ -58,26 +73,66 @@ def _load_normal() -> dict:
 
 
 def _compare(row: dict, normal: dict | None) -> list[str]:
+    """Reasons CPU / memory look unusual vs this service's own baseline."""
     if not normal:
         return []
-    notes = []
+    reasons = []
     cpu, avg = row["cpu_pct_of_core"], normal.get("cpu_pct_avg")
-    if (
-        avg is not None
-        and cpu > max(avg * CPU_RATIO, normal.get("cpu_pct_max", 0))
-        and cpu - avg >= CPU_MIN_GAP
-    ):
-        notes.append(f"cpu {cpu / max(avg, 0.1):.1f}x normal ({cpu}% vs {avg}%)")
+    if avg is not None and cpu > avg * CPU_RATIO and cpu - avg >= CPU_MIN_GAP:
+        reasons.append(
+            f"cpu {cpu}% of a core vs baseline avg {avg}% ({cpu / max(avg, 0.1):.1f}x)"
+        )
     mem, peak = row["mem_pct_of_limit"], normal.get("mem_pct_max")
     if peak is not None and mem > peak + MEM_MARGIN:
-        notes.append(f"memory above healthy peak ({mem}% vs max {peak}%)")
-    return notes
+        reasons.append(f"memory {mem}% of limit vs baseline max {peak}%")
+    return reasons
+
+
+def _numbers(row: dict, normal: dict | None) -> dict:
+    """CPU / memory now, each next to its baseline. Omitted when there is no baseline."""
+    normal = normal or {}
+    out = {}
+    if normal.get("cpu_pct_avg") is not None:
+        out["cpu_pct_of_core"] = {
+            "now": row["cpu_pct_of_core"],
+            "baseline_avg": normal["cpu_pct_avg"],
+            "baseline_max": normal.get("cpu_pct_max"),
+        }
+    if normal.get("mem_pct_max") is not None:
+        out["mem_pct_of_limit"] = {
+            "now": row["mem_pct_of_limit"],
+            "baseline_avg": normal.get("mem_pct_avg"),
+            "baseline_max": normal["mem_pct_max"],
+        }
+    return {k: {f: v for f, v in d.items() if v is not None} for k, d in out.items()}
+
+
+def _summary(n_unusual: int, names: list[str], baseline: dict) -> str:
+    if n_unusual == 0:
+        text = f"All {len(names)} services look normal"
+        text += " compared with baseline" if baseline else ""
+    else:
+        verb = "looks" if n_unusual == 1 else "look"
+        text = f"{n_unusual} of {len(names)} services {verb} unusual"
+    missing = [n for n in names if n not in baseline]
+    if not baseline:
+        text += "; no baseline file, so CPU/memory not checked (run: python -m tools.baseline)"
+    elif missing:
+        text += f"; no baseline for {', '.join(missing)} (CPU/memory not checked)"
+    return text
+
+
+def shop_services() -> list[str]:
+    """Names of the shop's containers (the flag system is hidden)."""
+    ps = _docker("ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}")
+    return sorted(c["Names"] for c in ps if c["Names"] not in HIDDEN)
+
 
 def get_service_health(window_minutes: int = 15) -> dict:
-    ps = _docker("ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}")
-    names = sorted(c["Names"] for c in ps if c["Names"] not in HIDDEN)
+    names = shop_services()
     if not names:
-        return {"summary": "No shop containers found", "unhealthy": [], "services": []}
+        return {"summary": "No shop containers found", "unusual": [], "normal": [],
+                "suppressed_noise": []}
 
     info = {i["Name"].lstrip("/"): i for i in _docker("inspect", *names)}
     w = f"{window_minutes}m"
@@ -85,40 +140,47 @@ def get_service_health(window_minutes: int = 15) -> dict:
     cpu = instant_query("max by (container_name)(100 * rate(container_cpu_usage_nanoseconds_total[2m]) / 1e9)")
     mem = instant_query("max by (container_name)(container_memory_percent_ratio)")
 
-    normal = _load_normal()
-    services, unhealthy, unusual = [], [], []
+    baseline = _load_normal()
+    unusual, normal, suppressed = [], [], []
 
     for name in names:
         state = info[name]["State"]
+        status = state["Status"]
+        restarted = int(restarts.get(name, 0))
         row = {
-            "service": name,
-            "status": state["Status"],
-            "started_at": state["StartedAt"][:19] + "Z",
-            "restarts_in_window": int(restarts.get(name, 0)),
-            "docker_restart_count": info[name]["RestartCount"],
-            "oom_killed": state["OOMKilled"],
             "cpu_pct_of_core": round(cpu.get(name, 0.0), 1),
             "mem_pct_of_limit": round(mem.get(name, 0.0), 1),
         }
-        if row["status"] != "running" or row["restarts_in_window"] > 0 or row["oom_killed"]:
-            row["crash_clues"] = _crash_clues(name, window_minutes)
-            unhealthy.append(name)
 
-        notes = _compare(row, normal.get(name))
-        if notes:
-            row["vs_normal"] = notes
-            unusual.append(name)
+        reasons, clues = [], []
+        if status != "running":
+            reasons.append(f"container is {status}, not running")
+        if restarted > 0:
+            reasons.append(f"restarted {restarted}x in the last {window_minutes} min (baseline: 0)")
+        if state["OOMKilled"]:
+            reasons.append("Docker killed it for running out of memory (OOMKilled)")
+        if reasons:  # only read logs when something already went wrong
+            clues, noise = _scan_logs(name, window_minutes)
+            suppressed += [{"service": name, **n} for n in noise]
+            if clues:
+                reasons.append("crash messages in recent logs (see crash_clues)")
+        reasons += _compare(row, baseline.get(name))
 
-        services.append(row)
+        if not reasons:
+            normal.append(name)
+            continue
+        entry = {"service": name, "reasons": reasons}
+        if restarted > 0:
+            entry["restarts_in_window"] = {"now": restarted, "baseline": 0}
+            entry["started_at"] = state["StartedAt"][:19] + "Z"
+        entry.update(_numbers(row, baseline.get(name)))
+        if clues:
+            entry["crash_clues"] = clues
+        unusual.append(entry)
 
     return {
-        "window": f"last {window_minutes} min",
-        "summary": (
-            f"{len(services)} services, {len(unhealthy)} crashed or restarted, "
-            f"{len(unusual)} unusual vs normal"
-        ),
-        "unhealthy": unhealthy,
+        "summary": _summary(len(unusual), names, baseline),
         "unusual": unusual,
-        "services": services,
-        "note": "compared with baseline" if normal else "no baseline file; run: python -m tools.baseline",
+        "normal": normal,
+        "suppressed_noise": suppressed,
     }
