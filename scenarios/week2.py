@@ -1,9 +1,11 @@
 """Week 2 end-to-end tests: inject a fault, check it is visible, run the agent, clean up.
 
-    uv run python -m scenarios.week2 <test number> [--force]
+    AGENT_MODEL=ollama:qwen3:8b AGENT_THINKING=on uv run python -m scenarios.week2 <test number> [--force]
 
-One test at a time (the Groq rate limit is shared). The agent's full output is
-saved to results/week2/test<N>.txt; a summary line goes to results/week2/summary.jsonl.
+One test at a time (the shop, and a local model's memory, are shared). The agent's full
+output is saved to results/week2/test<N>-<model label>.txt; a summary line, with the
+agent's run record (tokens, tool calls, memory pressure) and how the shop looked during
+the run, goes to results/week2/summary.jsonl.
 """
 import argparse
 import json
@@ -14,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agent.llm import model_id, model_options, provider
+from agent.runlog import RUN_LOG
 from scenarios.helpers import (
     preflight,
     record_change,
@@ -89,9 +93,42 @@ def run_agent(alert: str, out_path: Path, thread_id: str) -> tuple[int, float]:
     return code, time.monotonic() - started
 
 
+def model_label() -> str:
+    """e.g. 'qwen3-8b-think-on' or 'gpt-oss-120b'."""
+    name = model_id().split(":", 1)[1].split("/")[-1].replace(":", "-")
+    if provider() == "ollama":
+        name += "-think-" + ("on" if model_options()["thinking"] else "off")
+    return name
+
+
+def run_record_for(thread_id: str) -> dict:
+    """The agent's own line in runs/agent_runs.jsonl for this thread (the last one)."""
+    found: dict = {}
+    if RUN_LOG.exists():
+        for line in RUN_LOG.read_text().splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("thread_id") == thread_id:
+                found = rec
+    return found
+
+
+def shop_during(minutes: float) -> list[str]:
+    """Latency/error metrics abnormal during the run (did the agent's own load disturb the shop?)."""
+    try:
+        r = query_metrics(None, None, max(5, int(minutes) + 1))
+    except Exception as e:  # noqa: BLE001 - diagnostic only
+        return [f"overview failed: {e}"]
+    return [line for line in r.get("abnormal", []) if " latency_p95:" in line or " error_rate:" in line]
+
+
 def cleanup(s: Scenario, log=print) -> dict:
     """Fault off (if the agent did not already roll it back), restart, wait for healthy."""
     done: dict = {}
+    if not s.flag and not s.restart_after:
+        return {"skipped": "nothing was injected"}
     if s.flag:
         name, _ = s.flag
         done["flag_was"] = flags.current_variant(name)
@@ -134,9 +171,14 @@ def run_test(number: int, force: bool = False) -> dict:
             summary["cleanup"] = cleanup(s)
             return summary
 
-    thread_id = f"week2-t{number}-{int(time.time())}"
-    code, seconds = run_agent(s.alert, RESULTS / f"test{number}.txt", thread_id)
-    summary |= {"thread_id": thread_id, "agent_exit": code, "agent_seconds": round(seconds)}
+    label = model_label()
+    thread_id = f"week2-t{number}-{label}-{int(time.time())}"
+    out_path = RESULTS / f"test{number}-{label}.txt"
+    code, seconds = run_agent(s.alert, out_path, thread_id)
+    summary |= {"model": model_id(), "model_options": model_options(), "thread_id": thread_id,
+                "output": str(out_path), "agent_exit": code, "agent_seconds": round(seconds)}
+    summary["run"] = run_record_for(thread_id)
+    summary["shop_during_run"] = shop_during(seconds / 60)
     summary["cleanup"] = cleanup(s)
     summary["result"] = "agent ran"
     return summary

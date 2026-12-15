@@ -50,3 +50,29 @@ def test_unfair_when_symptom_never_shows(monkeypatch, tmp_path):
     summary = week2.run_test(3)
     assert summary["result"] == "unfair: symptom not visible"
     assert (tmp_path / "test3.txt").read_text().startswith("unfair: symptom not visible")
+
+
+def test_model_label(monkeypatch):
+    from scenarios import week2
+
+    monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
+    monkeypatch.setenv("AGENT_THINKING", "off")
+    assert week2.model_label() == "qwen3-8b-think-off"
+    monkeypatch.setenv("AGENT_MODEL", "groq:openai/gpt-oss-120b")
+    assert week2.model_label() == "gpt-oss-120b"
+
+
+def test_nothing_to_clean_up_after_the_healthy_test():
+    from scenarios import week2
+
+    assert week2.cleanup(week2.SCENARIOS[1]) == {"skipped": "nothing was injected"}
+
+
+def test_run_record_lookup(tmp_path, monkeypatch):
+    from scenarios import week2
+
+    log = tmp_path / "runs.jsonl"
+    log.write_text('{"thread_id": "a", "tokens": 1}\nnot json\n{"thread_id": "b", "tokens": 2}\n')
+    monkeypatch.setattr(week2, "RUN_LOG", log)
+    assert week2.run_record_for("b") == {"thread_id": "b", "tokens": 2}
+    assert week2.run_record_for("zzz") == {}
