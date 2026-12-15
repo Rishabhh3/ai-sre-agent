@@ -5,8 +5,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from tools.config import HIDDEN
 from tools.prometheus import instant_query
-from tools.service_health import HIDDEN
 
 BASELINE_FILE = Path("baseline/baseline.json")
 SERVER = 'span_kind="SPAN_KIND_SERVER", span_name!~".*(flagservice|flagd|grafana|jaeger).*"'

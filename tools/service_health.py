@@ -1,13 +1,12 @@
 """get_service_health: one-call overview of every shop service."""
 import json
-import os
 import re
 import subprocess
 
+from tools.baseline import load_baseline
+from tools.config import HIDDEN, PROJECT
 from tools.prometheus import instant_query
 
-PROJECT = os.getenv("OTEL_DEMO_PROJECT", "opentelemetry-demo")
-HIDDEN = {"flagd", "flagd-ui"}  # anti-cheat: agent never sees the flag system
 CRASH_WORDS = re.compile(
     r"OutOfMemoryError|Exception|panic|fatal|Killed|Terminating|ERROR", re.IGNORECASE
 )
@@ -44,6 +43,33 @@ def _crash_clues(name: str, minutes: int, limit: int = 3) -> list[dict]:
         clue["last_seen"] = stamp[:19] + "Z"
     return sorted(seen.values(), key=lambda c: c["last_seen"])[-limit:]
 
+CPU_RATIO = 2.0     # flag CPU above 2x normal...
+CPU_MIN_GAP = 2.0   # ...and at least 2 percentage points above normal
+MEM_MARGIN = 5.0    # flag memory 5 points above the healthy peak
+
+
+def _load_normal() -> dict:
+    try:
+        return load_baseline()["services"]
+    except FileNotFoundError:
+        return {}
+
+
+def _compare(row: dict, normal: dict | None) -> list[str]:
+    if not normal:
+        return []
+    notes = []
+    cpu, avg = row["cpu_pct_of_core"], normal.get("cpu_pct_avg")
+    if (
+        avg is not None
+        and cpu > max(avg * CPU_RATIO, normal.get("cpu_pct_max", 0))
+        and cpu - avg >= CPU_MIN_GAP
+    ):
+        notes.append(f"cpu {cpu / max(avg, 0.1):.1f}x normal ({cpu}% vs {avg}%)")
+    mem, peak = row["mem_pct_of_limit"], normal.get("mem_pct_max")
+    if peak is not None and mem > peak + MEM_MARGIN:
+        notes.append(f"memory above healthy peak ({mem}% vs max {peak}%)")
+    return notes
 
 def get_service_health(window_minutes: int = 15) -> dict:
     ps = _docker("ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}")
@@ -57,7 +83,9 @@ def get_service_health(window_minutes: int = 15) -> dict:
     cpu = instant_query("max by (container_name)(100 * rate(container_cpu_usage_nanoseconds_total[2m]) / 1e9)")
     mem = instant_query("max by (container_name)(container_memory_percent_ratio)")
 
-    services, unhealthy = [], []
+    normal = _load_normal()
+    services, unhealthy, unusual = [], [], []
+
     for name in names:
         state = info[name]["State"]
         row = {
@@ -73,12 +101,22 @@ def get_service_health(window_minutes: int = 15) -> dict:
         if row["status"] != "running" or row["restarts_in_window"] > 0 or row["oom_killed"]:
             row["crash_clues"] = _crash_clues(name, window_minutes)
             unhealthy.append(name)
+
+        notes = _compare(row, normal.get(name))
+        if notes:
+            row["vs_normal"] = notes
+            unusual.append(name)
+
         services.append(row)
 
     return {
         "window": f"last {window_minutes} min",
-        "summary": f"{len(services)} services, {len(unhealthy)} crashed, stopped or restarted",
+        "summary": (
+            f"{len(services)} services, {len(unhealthy)} crashed or restarted, "
+            f"{len(unusual)} unusual vs normal"
+        ),
         "unhealthy": unhealthy,
+        "unusual": unusual,
         "services": services,
-        "note": "CPU and memory are shown but not judged; compare with baseline.",
+        "note": "compared with baseline" if normal else "no baseline file; run: python -m tools.baseline",
     }
