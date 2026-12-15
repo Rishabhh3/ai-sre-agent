@@ -1,0 +1,193 @@
+{
+  "captured_at": "2026-12-15T09:26:17Z",
+  "window_minutes": 20,
+  "warnings": [],
+  "services": {
+    "ad": {
+      "cpu_pct_avg": 0.81,
+      "cpu_pct_max": 1.05,
+      "mem_pct_avg": 67.37,
+      "mem_pct_max": 68.1,
+      "req_per_s": 0.43,
+      "p95_ms": 7.35,
+      "error_pct": 0.0
+    },
+    "astronomy-db": {
+      "cpu_pct_avg": 1.92,
+      "cpu_pct_max": 2.25,
+      "mem_pct_avg": 55.29,
+      "mem_pct_max": 63.01
+    },
+    "cart": {
+      "cpu_pct_avg": 0.64,
+      "cpu_pct_max": 0.82,
+      "mem_pct_avg": 40.67,
+      "mem_pct_max": 41.49,
+      "req_per_s": 1.49,
+      "p95_ms": 5.65,
+      "error_pct": 0.0
+    },
+    "checkout": {
+      "cpu_pct_avg": 3.65,
+      "cpu_pct_max": 4.51,
+      "mem_pct_avg": 75.78,
+      "mem_pct_max": 98.11,
+      "req_per_s": 0.24,
+      "p95_ms": 327.04,
+      "error_pct": 0.0
+    },
+    "currency": {
+      "cpu_pct_avg": 0.57,
+      "cpu_pct_max": 0.69,
+      "mem_pct_avg": 42.15,
+      "mem_pct_max": 47.64,
+      "req_per_s": 1.08,
+      "p95_ms": 1.9,
+      "error_pct": 0.0
+    },
+    "email": {
+      "cpu_pct_avg": 1.18,
+      "cpu_pct_max": 1.56,
+      "mem_pct_avg": 81.28,
+      "mem_pct_max": 87.3,
+      "req_per_s": 0.05,
+      "p95_ms": 47.59,
+      "error_pct": 0.0
+    },
+    "frontend": {
+      "cpu_pct_avg": 4.53,
+      "cpu_pct_max": 5.57,
+      "mem_pct_avg": 41.64,
+      "mem_pct_max": 42.18,
+      "req_per_s": 13.63,
+      "error_pct": 0.0,
+      "p95_ms": 216.05
+    },
+    "frontend-proxy": {
+      "cpu_pct_avg": 1.98,
+      "cpu_pct_max": 2.27,
+      "mem_pct_avg": 55.57,
+      "mem_pct_max": 55.87,
+      "req_per_s": 13.81,
+      "error_pct": 0.0,
+      "p95_ms": 187.54
+    },
+    "grafana": {
+      "cpu_pct_avg": 1.63,
+      "cpu_pct_max": 1.88,
+      "mem_pct_avg": 67.38,
+      "mem_pct_max": 67.51
+    },
+    "image-provider": {
+      "cpu_pct_avg": 0.41,
+      "cpu_pct_max": 0.52,
+      "mem_pct_avg": 25.47,
+      "mem_pct_max": 25.94,
+      "req_per_s": 3.78,
+      "p95_ms": 1.9,
+      "error_pct": 0.0
+    },
+    "jaeger": {
+      "cpu_pct_avg": 1.21,
+      "cpu_pct_max": 1.5,
+      "mem_pct_avg": 33.55,
+      "mem_pct_max": 33.67
+    },
+    "load-generator": {
+      "cpu_pct_avg": 39.45,
+      "cpu_pct_max": 48.88,
+      "mem_pct_avg": 51.07,
+      "mem_pct_max": 57.79
+    },
+    "ncd-order-book-api-1": {
+      "cpu_pct_avg": 3.23,
+      "cpu_pct_max": 3.58,
+      "mem_pct_avg": 0.71,
+      "mem_pct_max": 0.89
+    },
+    "opamp-server": {
+      "cpu_pct_avg": 0.31,
+      "cpu_pct_max": 0.38,
+      "mem_pct_avg": 41.8,
+      "mem_pct_max": 44.03
+    },
+    "opensearch": {
+      "cpu_pct_avg": 3.44,
+      "cpu_pct_max": 5.38,
+      "mem_pct_avg": 78.58,
+      "mem_pct_max": 79.33
+    },
+    "otel-collector": {
+      "cpu_pct_avg": 6.79,
+      "cpu_pct_max": 8.77,
+      "mem_pct_avg": 32.41,
+      "mem_pct_max": 36.05
+    },
+    "payment": {
+      "cpu_pct_avg": 1.52,
+      "cpu_pct_max": 1.85,
+      "mem_pct_avg": 68.42,
+      "mem_pct_max": 69.82,
+      "req_per_s": 0.05,
+      "p95_ms": 13.33,
+      "error_pct": 0.0
+    },
+    "product-catalog": {
+      "cpu_pct_avg": 24.11,
+      "cpu_pct_max": 28.72,
+      "mem_pct_avg": 77.18,
+      "mem_pct_max": 99.3,
+      "req_per_s": 5.31,
+      "p95_ms": 251.69,
+      "error_pct": 0.0
+    },
+    "prometheus": {
+      "cpu_pct_avg": 0.69,
+      "cpu_pct_max": 0.82,
+      "mem_pct_avg": 50.86,
+      "mem_pct_max": 52.4
+    },
+    "quote": {
+      "cpu_pct_avg": 0.62,
+      "cpu_pct_max": 0.96,
+      "mem_pct_avg": 77.49,
+      "mem_pct_max": 85.37,
+      "req_per_s": 0.17,
+      "p95_ms": 4.08,
+      "error_pct": 0.0
+    },
+    "recommendation": {
+      "cpu_pct_avg": 1.5,
+      "cpu_pct_max": 1.96,
+      "mem_pct_avg": 38.07,
+      "mem_pct_max": 39.25,
+      "req_per_s": 0.85,
+      "p95_ms": 167.88,
+      "error_pct": 0.0
+    },
+    "shipping": {
+      "cpu_pct_avg": 0.42,
+      "cpu_pct_max": 0.51,
+      "mem_pct_avg": 66.39,
+      "mem_pct_max": 66.82,
+      "req_per_s": 0.22,
+      "p95_ms": 9.36,
+      "error_pct": 0.0
+    },
+    "telemetry-docs": {
+      "cpu_pct_avg": 0.37,
+      "cpu_pct_max": 0.45,
+      "mem_pct_avg": 31.65,
+      "mem_pct_max": 31.88,
+      "req_per_s": 0.2,
+      "p95_ms": 1.9,
+      "error_pct": 0.0
+    },
+    "valkey-cart": {
+      "cpu_pct_avg": 0.48,
+      "cpu_pct_max": 0.56,
+      "mem_pct_avg": 37.64,
+      "mem_pct_max": 38.91
+    }
+  }
+}
