@@ -62,10 +62,46 @@ def wait_for_symptom(check: Callable[[], tuple[bool, str]], timeout_s: float, **
     return wait_for(check, timeout_s, label="symptom visible", **kw)
 
 
-def healthy_now() -> tuple[bool, str]:
+def wait_for_lasting_symptom(check: Callable[[], tuple[bool, str]], timeout_s: float,
+                             settle_s: float, sleep: Callable[[float], None] = time.sleep,
+                             log: Callable[[str], None] = print, **kw):
+    """Like an alert rule's 'for:' clause: the symptom must be visible, and still visible
+    settle_s later, so metrics and traces hold a few minutes of it. Returns
+    (visible, detail, waited seconds)."""
+    started = time.monotonic()
+    while True:
+        left = timeout_s - (time.monotonic() - started)
+        visible, detail, _ = wait_for_symptom(check, max(0.0, left), sleep=sleep, log=log, **kw)
+        if not visible:
+            return False, detail, time.monotonic() - started
+        log(f"symptom visible; checking it lasts {settle_s:.0f} s")
+        sleep(settle_s)
+        try:
+            visible, detail = check()
+        except Exception as e:  # noqa: BLE001 - a failed check just means "not yet"
+            visible, detail = False, f"check failed: {e}"
+        if visible:
+            return True, detail, time.monotonic() - started
+        if time.monotonic() - started >= timeout_s:
+            return False, f"came and went: {detail}", time.monotonic() - started
+
+
+# The monitoring stack, not the shop. Its memory moves with how hard it is queried (the agent's
+# own trace searches make Jaeger grow), so the test harness does not count it when it asks
+# "is the shop healthy?". The agent still sees it in get_service_health. Preflight checks
+# separately that traces can be read (orders_flowing).
+MONITORING = ("grafana", "jaeger", "opensearch", "otel-collector", "prometheus")
+
+
+def healthy_now(ignore: tuple[str, ...] = MONITORING) -> tuple[bool, str]:
     health = get_service_health()
-    unusual = {u["service"]: u["reasons"] for u in health["unusual"]}
-    return not unusual, health["summary"] + (f": {unusual}" if unusual else "")
+    unusual = {u["service"]: u["reasons"] for u in health["unusual"] if u["service"] not in ignore}
+    ignored = sorted(u["service"] for u in health["unusual"] if u["service"] in ignore)
+    detail = (f"{len(unusual)} shop services look unusual: {unusual}" if unusual
+              else "all shop services normal")
+    if ignored:
+        detail += f" (monitoring stack, not counted: {', '.join(ignored)} unusual)"
+    return not unusual, detail
 
 
 def wait_for_healthy(timeout_s: float, **kw):
