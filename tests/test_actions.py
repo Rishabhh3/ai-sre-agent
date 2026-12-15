@@ -39,6 +39,8 @@ def world(monkeypatch):
             "hidden_ref": "secretFaultName"},
         8: {"id": 8, "service": "cart", "kind": "deploy", "description": "cart v3 deployed",
             "hidden_ref": None},
+        9: {"id": 9, "service": "cart", "kind": "deploy", "description": "cart v4 deployed",
+            "hidden_ref": "otherFaultName"},
     }
     monkeypatch.setattr(changelog, "_connect", lambda: FakeConn(rows))
     monkeypatch.setattr(changelog, "record_change",
@@ -62,6 +64,15 @@ def test_rollback_turns_the_hidden_flag_off_without_naming_it(world):
     (service, kind, description, actor), _ = world["changes"][0]
     assert (service, kind, actor) == ("payment", "rollback", "ai-sre-agent")
     assert description == "rolled back change 7: payment config updated"
+    assert world["docker"] == [] and "containers_replaced" not in result  # a config change
+
+
+def test_rolling_back_a_deploy_replaces_the_containers(world):
+    result = actions.rollback_change(9)
+    assert world["flags"] == [("otherFaultName", "off")]
+    assert world["docker"] == [["docker", "restart", "cart"]]
+    assert result["result"] == "rolled back" and result["containers_replaced"] is True
+    assert "otherFaultName" not in json.dumps(result)
 
 
 def test_rollback_without_a_recorded_rollback(world):

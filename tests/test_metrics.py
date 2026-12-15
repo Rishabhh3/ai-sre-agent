@@ -168,6 +168,22 @@ def test_low_traffic_service_not_flagged(prom):
     assert "first_abnormal_at" not in m
 
 
+def test_low_traffic_errors_judged_when_enough_fail(prom):
+    # ~15 requests per 5 minutes, all failing: a real problem even at low traffic
+    prom["request_rate"] = [0.05] * N
+    prom["error_rate"] = [0.0] * 25 + [100.0] * 6
+    m = mt.query_metrics("email", "error_rate")["metrics"]["error_rate"]
+    assert m["verdict"].startswith("ABOVE NORMAL")
+    # one failure in ~15 requests (6.7%) is under 3 failed requests: not flagged
+    prom["error_rate"] = [0.0] * 25 + [6.7] * 6
+    m = mt.query_metrics("email", "error_rate")["metrics"]["error_rate"]
+    assert m["verdict"] == "normal"
+    # almost no traffic: not judged at all
+    prom["request_rate"] = [0.01] * N
+    m = mt.query_metrics("email", "error_rate")["metrics"]["error_rate"]
+    assert m["verdict"] == "not judged: low traffic (0.01 req/s, needs > 0.02)"
+
+
 def test_same_latency_with_traffic_is_flagged(prom):
     prom["request_rate"] = [0.5] * N
     prom["latency_p95"] = [300.0] * N

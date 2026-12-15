@@ -20,6 +20,11 @@ def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _docker_restart(name: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["docker", "restart", name], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=RESTART_TIMEOUT_S, check=False)
+
+
 def restart_service(service: str | None) -> dict:
     name, error = resolve_service(service)
     if error:
@@ -27,8 +32,7 @@ def restart_service(service: str | None) -> dict:
     if name in HIDDEN:  # resolve_service already hides these; belt and braces
         return {"error": "Unknown service."}
     started = _now()
-    out = subprocess.run(["docker", "restart", name], stdin=subprocess.DEVNULL,
-                         capture_output=True, text=True, timeout=RESTART_TIMEOUT_S, check=False)
+    out = _docker_restart(name)
     if out.returncode != 0:
         return {"service": name, "result": "restart failed", "detail": out.stderr.strip()[-200:]}
     change_id = changelog.record_change(name, "restart", "restarted to recover from an incident",
@@ -38,6 +42,7 @@ def restart_service(service: str | None) -> dict:
 
 
 def rollback_change(change_id) -> dict:
+    """Undo a recorded change. A deploy's rollback also replaces the service's containers."""
     try:
         change_id = int(str(change_id).strip())
     except (TypeError, ValueError):
@@ -60,4 +65,12 @@ def rollback_change(change_id) -> dict:
                                           f"rolled back change {change_id}: {row['description']}",
                                           ACTOR)
     log.info("rollback_change %s done (recorded as change %s)", change_id, rollback_id)
-    return base | {"result": "rolled back", "at": at, "recorded_as_change": rollback_id}
+    done = base | {"result": "rolled back", "at": at, "recorded_as_change": rollback_id}
+    if row["kind"] == "deploy" and row["service"] not in HIDDEN:
+        # Rolling back a deploy puts the previous version on fresh containers, so state the
+        # bad version built up in memory goes with it.
+        out = _docker_restart(row["service"])
+        done["containers_replaced"] = out.returncode == 0
+        if out.returncode != 0:
+            log.error("rollback of change %s: restart failed: %s", change_id, out.stderr.strip())
+    return done
