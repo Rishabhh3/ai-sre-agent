@@ -1,6 +1,7 @@
 """Week 2 end-to-end tests: inject a fault, check it is visible, run the agent, clean up.
 
     AGENT_MODEL=ollama:qwen3:8b AGENT_THINKING=on uv run python -m scenarios.week2 <test number> [--force]
+    uv run python -m scenarios.week2 <test number> --approval web   # approve on the web page
 
 One test at a time (the shop, and a local model's memory, are shared). The agent's full
 output is saved to results/week2/test<N>-<model label>.txt; a summary line, with the
@@ -80,12 +81,14 @@ SCENARIOS = {
 }
 
 
-def run_agent(alert: str, out_path: Path, thread_id: str) -> tuple[int, float]:
-    """Run the agent once, saving everything it prints. Returns (exit code, seconds)."""
+def run_agent(alert: str, out_path: Path, thread_id: str,
+              approval: str = "auto") -> tuple[int, float]:
+    """Run the agent once, saving everything it prints. Returns (exit code, seconds).
+    approval: auto (approved without asking) or web (a person decides on the web page)."""
     started = time.monotonic()
     with out_path.open("w") as out:
         proc = subprocess.Popen(
-            ["uv", "run", "python", "-u", "-m", "agent.run", alert, "--auto-approve",
+            ["uv", "run", "python", "-u", "-m", "agent.run", alert, "--approval", approval,
              "--thread-id", thread_id],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
         for line in proc.stdout:
@@ -159,7 +162,7 @@ def balance_gate(balance=deepseek_balance) -> tuple[bool, float | None, str]:
     return True, usd, f"balance ${usd:.2f}"
 
 
-def run_test(number: int, force: bool = False) -> dict:
+def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
     s = SCENARIOS[number]
     RESULTS.mkdir(parents=True, exist_ok=True)
     summary: dict = {"test": number, "alert": s.alert, "expected": s.expected, "started": utc_now()}
@@ -196,8 +199,9 @@ def run_test(number: int, force: bool = False) -> dict:
     label = model_label()
     thread_id = f"week2-t{number}-{label}-{int(time.time())}"
     out_path = RESULTS / f"test{number}-{label}.txt"
-    code, seconds = run_agent(s.alert, out_path, thread_id)
+    code, seconds = run_agent(s.alert, out_path, thread_id, approval)
     summary |= {"model": model_id(), "model_options": model_options(), "thread_id": thread_id,
+                "approval": approval,
                 "output": str(out_path), "agent_exit": code, "agent_seconds": round(seconds)}
     summary["run"] = run_record_for(thread_id)
     if before is not None:
@@ -218,8 +222,10 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("test", type=int, choices=sorted(SCENARIOS))
     p.add_argument("--force", action="store_true", help="run even if preflight fails")
+    p.add_argument("--approval", choices=["auto", "web"], default="auto",
+                   help="web: decide on the approval page (python -m agent.web) instead")
     args = p.parse_args()
-    summary = run_test(args.test, args.force)
+    summary = run_test(args.test, args.force, args.approval)
     with (RESULTS / "summary.jsonl").open("a") as f:
         f.write(json.dumps(summary) + "\n")
     print(json.dumps(summary, indent=2))
