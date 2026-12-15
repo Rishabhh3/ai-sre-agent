@@ -1,9 +1,12 @@
 """CLI: investigate an alert with the LangGraph agent.
 
     uv run python -m agent.run "ALERT: ..." [--thread-id ID] [--auto-approve] [--approver NAME]
+    uv run python -m agent.run --thread-id ID        # resume a paused or killed run
 
 A proposed fix waits for approval at the prompt. --auto-approve (tests only)
-approves it and records the approver as 'auto-approved (test)'.
+approves it and records the approver as 'auto-approved (test)'. Runs are
+checkpointed in Postgres, so a run killed while waiting for approval resumes
+at the approval step when started again with the same --thread-id.
 """
 import argparse
 import asyncio
@@ -13,6 +16,7 @@ import sys
 import time
 import uuid
 import warnings
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from dotenv import load_dotenv
@@ -22,7 +26,7 @@ from langgraph.types import Command
 
 from agent.graph import Settings, build_graph
 from agent.llm import make_model, model_name, structured_method
-from agent.report import PostgresReports
+from agent.report import DB_URL, PostgresReports
 from agent.runlog import append_run, run_record
 from agent.tools import Toolbox
 
@@ -97,6 +101,43 @@ def pending_interrupts(snapshot) -> list:
     return [i for task in snapshot.tasks for i in task.interrupts]
 
 
+@asynccontextmanager
+async def open_checkpointer(kind: str):
+    """Postgres (default): survives a killed process. memory: for quick experiments."""
+    if kind == "memory":
+        yield InMemorySaver()
+        return
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    async with AsyncPostgresSaver.from_conn_string(DB_URL) as saver:
+        await saver.setup()  # creates its tables the first time; harmless after
+        yield saver
+
+
+FINISHED = object()
+
+
+async def first_payload(graph, config: dict, args: argparse.Namespace, run_id: str):
+    """What to send first: a new run's input, a resume command, or FINISHED."""
+    snapshot = await graph.aget_state(config)
+    thread = config["configurable"]["thread_id"]
+    if not snapshot.values:
+        if not args.alert:
+            raise SystemExit(f"no run with thread id {thread}; give an alert to start one")
+        return {"alert": args.alert, "run_id": run_id}
+    if args.alert and args.alert != snapshot.values.get("alert"):
+        print(f"(thread {thread} already has an alert; ignoring the new one)")
+    waiting = pending_interrupts(snapshot)
+    if waiting:
+        print(f"=== RESUMING thread {thread} at: {', '.join(snapshot.next)} ===")
+        return Command(resume=ask_approval(waiting[0].value, args))
+    if snapshot.next:
+        print(f"=== RESUMING thread {thread} at: {', '.join(snapshot.next)} ===")
+        return None  # continue from the last checkpoint
+    print(f"thread {thread} already finished; report: {snapshot.values.get('report')}")
+    return FINISHED
+
+
 async def drive(graph, config: dict, payload, args: argparse.Namespace) -> dict:
     """Run until the graph ends, answering approval interrupts on the way."""
     while True:
@@ -118,6 +159,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--auto-approve", action="store_true",
                    help="TESTS ONLY: approve the proposed action without asking")
     p.add_argument("--approver", help="name recorded as approver (default: your login name)")
+    p.add_argument("--checkpointer", choices=["postgres", "memory"], default="postgres")
     args = p.parse_args(argv)
     if not args.alert and not args.thread_id:
         p.error("give an alert, or --thread-id to resume a run")
@@ -137,13 +179,18 @@ async def main(argv=None) -> dict:
     started = time.monotonic()
     print(f"model: {model} | thread: {thread_id} | token budget: {settings.token_budget}")
 
-    async with MCPAdapter(SERVERS) as adapter:
+    async with MCPAdapter(SERVERS) as adapter, open_checkpointer(args.checkpointer) as saver:
         tools = Toolbox.from_langchain(await adapter.list_tools())
-        graph = build_graph(llm, tools, settings, checkpointer=InMemorySaver())
-        state = await drive(graph, config, {"alert": args.alert, "run_id": run_id}, args)
+        graph = build_graph(llm, tools, settings, checkpointer=saver)
+        payload = await first_payload(graph, config, args, run_id)
+        if payload is FINISHED:
+            return (await graph.aget_state(config)).values
+        resumed = not isinstance(payload, dict)
+        state = await drive(graph, config, payload, args)
 
     duration = time.monotonic() - started
     record = run_record(state, thread_id=thread_id, model=model, duration_s=duration, finished=True)
+    record["resumed"] = resumed
     append_run(record)
     c = record["counters"]
     if state.get("report"):
