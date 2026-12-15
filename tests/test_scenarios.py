@@ -1,0 +1,52 @@
+import pytest
+
+from scenarios import helpers, week2
+
+
+def test_record_change_refuses_flag_text(monkeypatch):
+    recorded = []
+    monkeypatch.setattr(helpers.changelog, "record_change",
+                        lambda *a: recorded.append(a) or 42)
+    assert helpers.record_change("svc-a", "svc-a v2 deployed", hidden_ref="someFault") == 42
+    assert recorded == [("svc-a", "deploy", "svc-a v2 deployed", "deploy-bot", "someFault")]
+    for text in ("enabled feature flag", "flagd restarted", "toggled paymentFailure"):
+        with pytest.raises(ValueError):
+            helpers.record_change("svc-a", text)
+
+
+def test_wait_for_retries_until_met_or_timeout():
+    answers = iter([(False, "a"), (False, "b"), (True, "c")])
+    waits = []
+    met, detail, _ = helpers.wait_for(lambda: next(answers), 100, 20, log=lambda m: None,
+                                      sleep=waits.append)
+    assert (met, detail, waits) == (True, "c", [20, 20])
+    met, detail, _ = helpers.wait_for(lambda: (False, "never"), 0, 20, log=lambda m: None,
+                                      sleep=waits.append)
+    assert (met, detail) == (False, "never")
+
+
+def test_failing_check_counts_as_not_yet():
+    def boom():
+        raise RuntimeError("prometheus down")
+    met, detail, _ = helpers.wait_for(boom, 0, 1, log=lambda m: None, sleep=lambda s: None)
+    assert not met and detail == "check failed: prometheus down"
+
+
+def test_change_texts_and_alerts_never_mention_flags():
+    for s in week2.SCENARIOS.values():
+        assert not helpers.FLAG_TEXT.search(s.alert)
+        if s.change:
+            assert not helpers.FLAG_TEXT.search(s.change[1])
+
+
+def test_unfair_when_symptom_never_shows(monkeypatch, tmp_path):
+    monkeypatch.setattr(week2, "RESULTS", tmp_path)
+    monkeypatch.setattr(week2, "preflight", lambda: {"x": (True, "ok")})
+    monkeypatch.setattr(week2, "set_flag", lambda *a: "off")
+    monkeypatch.setattr(week2, "record_change", lambda *a, **k: 9)
+    monkeypatch.setattr(week2, "wait_for_symptom", lambda check, timeout: (False, "normal", 300.0))
+    monkeypatch.setattr(week2, "cleanup", lambda s: {"healthy_after": True})
+    monkeypatch.setattr(week2, "run_agent", lambda *a: pytest.fail("agent must not run"))
+    summary = week2.run_test(3)
+    assert summary["result"] == "unfair: symptom not visible"
+    assert (tmp_path / "test3.txt").read_text().startswith("unfair: symptom not visible")

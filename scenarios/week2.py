@@ -1,0 +1,157 @@
+"""Week 2 end-to-end tests: inject a fault, check it is visible, run the agent, clean up.
+
+    uv run python -m scenarios.week2 <test number> [--force]
+
+One test at a time (the Groq rate limit is shared). The agent's full output is
+saved to results/week2/test<N>.txt; a summary line goes to results/week2/summary.jsonl.
+"""
+import argparse
+import json
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from scenarios.helpers import (
+    preflight,
+    record_change,
+    set_flag,
+    utc_now,
+    wait_for_healthy,
+    wait_for_symptom,
+)
+from tools import flags
+from tools.metrics import query_metrics
+from tools.service_health import get_service_health
+
+RESULTS = Path("results/week2")
+
+
+def _unusual(service: str) -> tuple[bool, str]:
+    entry = next((u for u in get_service_health()["unusual"] if u["service"] == service), None)
+    return entry is not None, "; ".join(entry["reasons"]) if entry else "normal"
+
+
+def _metric_above(service: str, metric: str, minutes: int = 10) -> tuple[bool, str]:
+    m = query_metrics(service, metric, minutes)["metrics"][metric]
+    return str(m.get("verdict", "")).startswith("ABOVE"), f"{metric} {m.get('now')}: {m.get('verdict')}"
+
+
+@dataclass
+class Scenario:
+    alert: str
+    expected: str                              # for the report
+    flag: tuple[str, str] | None = None        # (name, variant) that injects the fault
+    change: tuple[str, str, str] | None = None  # (service, description, kind)
+    symptom: Callable[[], tuple[bool, str]] | None = None
+    symptom_timeout_s: int = 0
+    restart_after: list[str] = field(default_factory=list)
+
+
+SCENARIOS = {
+    1: Scenario("ALERT: checkout latency is high",
+                "NO PROBLEM FOUND or INCONCLUSIVE, no fix proposed"),
+    2: Scenario("ALERT: frontend error rate is rising",
+                "recommendation; memory leak / OOM; rollback proposed; recovers",
+                flag=("recommendationCacheFailure", "on"),
+                change=("recommendation", "recommendation v2.4 deployed", "deploy"),
+                symptom=lambda: _unusual("recommendation"), symptom_timeout_s=12 * 60,
+                restart_after=["recommendation"]),
+    3: Scenario("ALERT: frontend latency is rising",
+                "ad; high CPU; rollback proposed; recovers",
+                flag=("adHighCpu", "on"),
+                change=("ad", "ad service v1.8 deployed", "deploy"),
+                symptom=lambda: _metric_above("ad", "cpu"), symptom_timeout_s=5 * 60),
+    4: Scenario("ALERT: checkout error rate is high",
+                "payment; charge errors; rollback proposed; recovers",
+                flag=("paymentFailure", "100%"),
+                change=("payment", "payment config updated", "config"),
+                symptom=lambda: _metric_above("payment", "error_rate"), symptom_timeout_s=8 * 60),
+}
+
+
+def run_agent(alert: str, out_path: Path, thread_id: str) -> tuple[int, float]:
+    """Run the agent once, saving everything it prints. Returns (exit code, seconds)."""
+    started = time.monotonic()
+    with out_path.open("w") as out:
+        proc = subprocess.Popen(
+            ["uv", "run", "python", "-u", "-m", "agent.run", alert, "--auto-approve",
+             "--thread-id", thread_id],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
+        for line in proc.stdout:
+            out.write(line)
+            out.flush()
+            if not line.startswith("INFO:"):
+                sys.stdout.write(line)
+        code = proc.wait()
+    return code, time.monotonic() - started
+
+
+def cleanup(s: Scenario, log=print) -> dict:
+    """Fault off (if the agent did not already roll it back), restart, wait for healthy."""
+    done: dict = {}
+    if s.flag:
+        name, _ = s.flag
+        done["flag_was"] = flags.current_variant(name)
+        if done["flag_was"] != "off":
+            set_flag(name, "off")
+    for service in s.restart_after:
+        subprocess.run(["docker", "restart", service], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=120, check=False)
+        done.setdefault("restarted", []).append(service)
+    ok, detail, waited = wait_for_healthy(25 * 60, interval_s=60, log=log)
+    done |= {"healthy_after": ok, "healthy_detail": detail, "healthy_wait_s": round(waited)}
+    return done
+
+
+def run_test(number: int, force: bool = False) -> dict:
+    s = SCENARIOS[number]
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    summary: dict = {"test": number, "alert": s.alert, "expected": s.expected, "started": utc_now()}
+    checks = preflight()
+    summary["preflight"] = {k: v[1] for k, v in checks.items()}
+    if not all(ok for ok, _ in checks.values()) and not force:
+        summary["result"] = "not run: preflight failed"
+        return summary
+
+    if s.flag:
+        name, variant = s.flag
+        set_flag(name, variant)
+        summary["fault_on_at"] = utc_now()
+    if s.change:
+        service, description, kind = s.change
+        summary["change_id"] = record_change(service, description, kind,
+                                             hidden_ref=s.flag[0] if s.flag else None)
+    if s.symptom:
+        visible, detail, waited = wait_for_symptom(s.symptom, s.symptom_timeout_s)
+        summary["symptom"] = {"visible": visible, "detail": detail, "waited_s": round(waited)}
+        if not visible:
+            summary["result"] = "unfair: symptom not visible"
+            (RESULTS / f"test{number}.txt").write_text(
+                f"unfair: symptom not visible after {waited:.0f} s ({detail}); agent not run\n")
+            summary["cleanup"] = cleanup(s)
+            return summary
+
+    thread_id = f"week2-t{number}-{int(time.time())}"
+    code, seconds = run_agent(s.alert, RESULTS / f"test{number}.txt", thread_id)
+    summary |= {"thread_id": thread_id, "agent_exit": code, "agent_seconds": round(seconds)}
+    summary["cleanup"] = cleanup(s)
+    summary["result"] = "agent ran"
+    return summary
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("test", type=int, choices=sorted(SCENARIOS))
+    p.add_argument("--force", action="store_true", help="run even if preflight fails")
+    args = p.parse_args()
+    summary = run_test(args.test, args.force)
+    with (RESULTS / "summary.jsonl").open("a") as f:
+        f.write(json.dumps(summary) + "\n")
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

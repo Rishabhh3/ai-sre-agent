@@ -1,0 +1,118 @@
+"""Reusable test-harness helpers: inject faults, log changes, wait for symptoms.
+
+This is the operator's side. It knows about the flag system; the agent never
+sees anything from here except the change-log text, which must read like a
+normal change (record_change refuses text that mentions flags).
+"""
+import subprocess
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import httpx
+
+from tools import changelog, flags
+from tools.prometheus import instant_query
+from tools.scrub import FLAG_TEXT
+from tools.service_health import get_service_health
+
+JAEGER = "http://localhost:8080/jaeger/ui/api/v3"
+CHECKOUT_OP = "oteldemo.CheckoutService/PlaceOrder"
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def set_flag(name: str, variant: str) -> str:
+    """Set a demo flag (edits flagd's file, then confirms flagd serves it). Returns the old variant."""
+    return flags.set_flag(name, variant)
+
+
+def record_change(service: str, description: str, kind: str = "deploy",
+                  changed_by: str = "deploy-bot", hidden_ref: str | None = None) -> int:
+    """Log a realistic change, timestamped now (UTC). hidden_ref (e.g. the flag that
+    really caused it) is private: rollback_change uses it, the agent never sees it."""
+    if FLAG_TEXT.search(description) or FLAG_TEXT.search(service):
+        raise ValueError(f"change text must not mention the flag system: {description!r}")
+    return changelog.record_change(service, kind, description, changed_by, hidden_ref)
+
+
+def wait_for(check: Callable[[], tuple[bool, str]], timeout_s: float, interval_s: float = 20,
+             label: str = "condition", log: Callable[[str], None] = print,
+             sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str, float]:
+    """Call check() until it returns (True, detail) or timeout_s passes.
+    Returns (met, last detail, seconds waited)."""
+    started = time.monotonic()
+    while True:
+        try:
+            met, detail = check()
+        except Exception as e:  # noqa: BLE001 - a failed check just means "not yet"
+            met, detail = False, f"check failed: {e}"
+        waited = time.monotonic() - started
+        log(f"[{utc_now()}] {label}: {'yes' if met else 'not yet'} ({detail}) after {waited:.0f} s")
+        if met:
+            return True, detail, waited
+        if waited + interval_s > timeout_s:
+            return False, detail, waited
+        sleep(interval_s)
+
+
+def wait_for_symptom(check: Callable[[], tuple[bool, str]], timeout_s: float, **kw):
+    return wait_for(check, timeout_s, label="symptom visible", **kw)
+
+
+def healthy_now() -> tuple[bool, str]:
+    health = get_service_health()
+    unusual = {u["service"]: u["reasons"] for u in health["unusual"]}
+    return not unusual, health["summary"] + (f": {unusual}" if unusual else "")
+
+
+def wait_for_healthy(timeout_s: float, **kw):
+    return wait_for(healthy_now, timeout_s, label="all services normal", **kw)
+
+
+# ---------- preflight ----------
+
+def orders_flowing() -> tuple[bool, str]:
+    """Real orders: PlaceOrder rate > 0 (span metrics) and PlaceOrder spans in Jaeger in 5 min."""
+    rate = sum(instant_query(
+        'sum(rate(traces_span_metrics_calls_total{service_name="checkout",'
+        f'span_name="{CHECKOUT_OP}",span_kind="SPAN_KIND_SERVER"}}[5m]))', label="x").values())
+    end = time.time()
+    params = {"query.service_name": "checkout", "query.operation_name": CHECKOUT_OP,
+              "query.start_time_min": datetime.fromtimestamp(end - 300, UTC).isoformat(),
+              "query.start_time_max": datetime.fromtimestamp(end, UTC).isoformat(),
+              "query.search_depth": 50}
+    resp = httpx.get(f"{JAEGER}/traces", params=params, timeout=30)
+    recent = 0
+    if resp.status_code == 200:
+        for rs in resp.json()["result"]["resourceSpans"]:
+            for ss in rs.get("scopeSpans", []):
+                for span in ss.get("spans", []):
+                    if span["name"] == CHECKOUT_OP and int(span["startTimeUnixNano"]) >= (end - 300) * 1e9:
+                        recent += 1
+    return rate > 0 and recent > 0, f"PlaceOrder {rate:.3f}/s, {recent} order spans in Jaeger (5 min)"
+
+
+def flags_all_off() -> tuple[bool, str]:
+    on = flags.all_off()
+    return not on, "all off" if not on else f"{len(on)} not off"
+
+
+def caffeinate_running() -> tuple[bool, str]:
+    out = subprocess.run(["pgrep", "-x", "caffeinate"], capture_output=True, text=True, check=False)
+    return out.returncode == 0, "running" if out.returncode == 0 else "not running"
+
+
+def preflight(log: Callable[[str], None] = print) -> dict[str, tuple[bool, str]]:
+    checks = {"orders flowing": orders_flowing, "flags all off": flags_all_off,
+              "services normal": healthy_now, "caffeinate": caffeinate_running}
+    results = {}
+    for name, check in checks.items():
+        try:
+            results[name] = check()
+        except Exception as e:  # noqa: BLE001
+            results[name] = (False, f"check failed: {e}")
+        log(f"preflight {name}: {'OK' if results[name][0] else 'FAIL'} ({results[name][1]})")
+    return results
