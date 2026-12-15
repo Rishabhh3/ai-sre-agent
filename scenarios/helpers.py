@@ -116,3 +116,25 @@ def preflight(log: Callable[[str], None] = print) -> dict[str, tuple[bool, str]]
             results[name] = (False, f"check failed: {e}")
         log(f"preflight {name}: {'OK' if results[name][0] else 'FAIL'} ({results[name][1]})")
     return results
+
+
+# ---------- paid model credit ----------
+
+DEEPSEEK_BALANCE_URL = "https://api.deepseek.com/user/balance"
+
+
+def deepseek_balance(get=httpx.get) -> float | None:
+    """The DeepSeek account's USD balance, or None if it cannot be read."""
+    import os
+
+    key = os.getenv("DEEPSEEK_API_KEY")
+    if not key:
+        return None
+    try:
+        resp = get(DEEPSEEK_BALANCE_URL, headers={"Authorization": f"Bearer {key}"}, timeout=15)
+        resp.raise_for_status()
+        infos = resp.json().get("balance_infos", [])
+    except (httpx.HTTPError, ValueError):
+        return None
+    usd = [float(b["total_balance"]) for b in infos if b.get("currency") == "USD"]
+    return usd[0] if usd else None

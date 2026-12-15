@@ -16,9 +16,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from agent.llm import model_id, model_options, provider
 from agent.runlog import RUN_LOG
 from scenarios.helpers import (
+    deepseek_balance,
     preflight,
     record_change,
     set_flag,
@@ -31,6 +34,7 @@ from tools.metrics import query_metrics
 from tools.service_health import get_service_health
 
 RESULTS = Path("results/week2")
+MIN_BALANCE_USD = 0.50  # a paid model's credit: no test starts below this
 
 
 def _unusual(service: str) -> tuple[bool, str]:
@@ -143,10 +147,28 @@ def cleanup(s: Scenario, log=print) -> dict:
     return done
 
 
+def balance_gate(balance=deepseek_balance) -> tuple[bool, float | None, str]:
+    """(may run, balance, note). Only a paid provider has a balance to protect."""
+    if provider() != "deepseek":
+        return True, None, "no balance check for this provider"
+    usd = balance()
+    if usd is None:
+        return False, None, "could not read the DeepSeek balance: not starting"
+    if usd < MIN_BALANCE_USD:
+        return False, usd, f"balance ${usd:.2f} is below ${MIN_BALANCE_USD:.2f}: stopping"
+    return True, usd, f"balance ${usd:.2f}"
+
+
 def run_test(number: int, force: bool = False) -> dict:
     s = SCENARIOS[number]
     RESULTS.mkdir(parents=True, exist_ok=True)
     summary: dict = {"test": number, "alert": s.alert, "expected": s.expected, "started": utc_now()}
+    may_run, before, note = balance_gate()
+    print(f"balance before test {number}: {note}")
+    summary["balance_before_usd"] = before
+    if not may_run:
+        summary["result"] = f"not run: {note}"
+        return summary
     checks = preflight()
     summary["preflight"] = {k: v[1] for k, v in checks.items()}
     if not all(ok for ok, _ in checks.values()) and not force:
@@ -178,6 +200,13 @@ def run_test(number: int, force: bool = False) -> dict:
     summary |= {"model": model_id(), "model_options": model_options(), "thread_id": thread_id,
                 "output": str(out_path), "agent_exit": code, "agent_seconds": round(seconds)}
     summary["run"] = run_record_for(thread_id)
+    if before is not None:
+        after = deepseek_balance()
+        summary["balance_after_usd"] = after
+        summary["cost_usd"] = round(before - after, 4) if after is not None else None
+        print(f"balance after test {number}: ${after} (this test: ${summary['cost_usd']})")
+        if after is not None and after < MIN_BALANCE_USD:
+            print(f"STOP: balance ${after:.2f} is below ${MIN_BALANCE_USD:.2f}; run no more tests")
     summary["shop_during_run"] = shop_during(seconds / 60)
     summary["cleanup"] = cleanup(s)
     summary["result"] = "agent ran"
@@ -185,6 +214,7 @@ def run_test(number: int, force: bool = False) -> dict:
 
 
 def main() -> None:
+    load_dotenv(".env")  # AGENT_MODEL, AGENT_THINKING and the API keys, as agent.run sees them
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("test", type=int, choices=sorted(SCENARIOS))
     p.add_argument("--force", action="store_true", help="run even if preflight fails")

@@ -84,3 +84,27 @@ def test_model_label_deepseek(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
     monkeypatch.delenv("AGENT_THINKING", raising=False)
     assert week2.model_label() == "deepseek-v4-pro-think-on"
+
+
+def test_balance_gate(monkeypatch):
+    from scenarios import week2
+
+    monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
+    assert week2.balance_gate(lambda: 1.86) == (True, 1.86, "balance $1.86")
+    assert week2.balance_gate(lambda: 0.49) == (False, 0.49, "balance $0.49 is below $0.50: stopping")
+    assert week2.balance_gate(lambda: None)[0] is False      # unknown balance: do not spend
+    monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
+    assert week2.balance_gate(lambda: 0.0)[0] is True         # free provider: no gate
+
+
+def test_deepseek_balance_reads_usd(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
+    request = httpx.Request("GET", helpers.DEEPSEEK_BALANCE_URL)
+    body = {"is_available": True, "balance_infos": [
+        {"currency": "CNY", "total_balance": "9.00"}, {"currency": "USD", "total_balance": "1.86"}]}
+    assert helpers.deepseek_balance(lambda *a, **k: httpx.Response(200, json=body, request=request)) == 1.86
+    assert helpers.deepseek_balance(lambda *a, **k: httpx.Response(401, request=request)) is None
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    assert helpers.deepseek_balance(lambda *a, **k: None) is None
