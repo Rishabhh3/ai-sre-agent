@@ -155,6 +155,8 @@ def test_grade():
     g = week2.grade(faulty, _run("payment fails", "payment", "rollback_change", True, False))
     assert not g["passed"] and g["checks"]["recovered"] is False
     assert not week2.grade(faulty, _run("NO PROBLEM FOUND", "none"))["passed"]
+    cut_short = _run("NO PROBLEM FOUND", "none") | {"stop_reason": "API error: Request timed out."}
+    assert not week2.grade(healthy, cut_short)["passed"]
 
 
 def test_cleanup_restarts_only_if_the_fault_was_still_on(monkeypatch):

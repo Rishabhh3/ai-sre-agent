@@ -15,6 +15,7 @@ COUNTERS = (
     "nudges",                 # "continue the investigation" messages sent after an empty ending
     "rescued_calls",          # tool calls recovered from the model's reasoning or a rejected reply
     "retries_429",            # waits after a Groq rate-limit reply
+    "retries_transient",      # waits after a timeout, dropped connection or server error
     "invalid_tool_calls",     # replies the API rejected (bad tool name or arguments)
     "repeats_refused",        # same tool + same arguments asked twice
     "missing_hypothesis",     # tool call refused because no hypothesis was stated

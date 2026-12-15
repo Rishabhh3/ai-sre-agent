@@ -114,6 +114,18 @@ async def triage(state: State, tools: Toolbox, s: Settings) -> dict:
     }
 
 
+def retry_hooks(counters: dict, s: Settings):
+    """Callbacks for call_llm: count and log each wait."""
+    def on_retry(wait: float) -> None:
+        counters["retries_429"] += 1
+        s.log(f"[rate limited: waiting {wait:.0f} s]")
+
+    def on_transient(wait: float, error: Exception) -> None:
+        counters["retries_transient"] += 1
+        s.log(f"[{_short(error, 120)}: trying again in {wait:.0f} s]")
+    return on_retry, on_transient
+
+
 # ---------- investigate ----------
 
 async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
@@ -122,17 +134,15 @@ async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
     if tokens >= s.token_budget:
         return {"stop_reason": f"token budget reached ({tokens} of {s.token_budget})"}
 
-    def on_retry(wait: float) -> None:
-        counters["retries_429"] += 1
-        s.log(f"[rate limited: waiting {wait:.0f} s]")
-
+    on_retry, on_transient = retry_hooks(counters, s)
     allowed = [*tools.read_only(), UPDATE_HYPOTHESIS]
     bound = llm.bind_tools(tools.investigation_specs())
     update: dict = {"steps": state.get("steps", 0) + 1, "counters": counters}
     context = build_context(state["messages"], state.get("hypotheses") or [],
                             state.get("tool_history") or [], s.max_tool_calls, s.keep_rounds)
     try:
-        ai = await call_llm(lambda: bound.ainvoke(context), on_retry, s.sleep)
+        ai = await call_llm(lambda: bound.ainvoke(context), on_retry, s.sleep,
+                            on_transient=on_transient)
     except DailyLimitError as e:
         return update | {"stop_reason": f"API error: {_short(e)}"}
     except API_ERRORS as e:  # rejected replies, limits, connection and server errors
@@ -269,14 +279,12 @@ async def structured_call(llm, schema, messages, s: Settings, counters: dict,
     """Phase-2 style: ask for `schema`, retrying; returns (parsed or None, tokens used)."""
     structured = llm.with_structured_output(schema, method=s.structured_method, include_raw=True)
 
-    def on_retry(wait: float) -> None:
-        counters["retries_429"] += 1
-        s.log(f"[rate limited: waiting {wait:.0f} s]")
-
+    on_retry, on_transient = retry_hooks(counters, s)
     tokens = 0
     for attempt in range(1, s.conclude_retries + 2):
         try:
-            out = await call_llm(lambda: structured.ainvoke(messages), on_retry, s.sleep)
+            out = await call_llm(lambda: structured.ainvoke(messages), on_retry, s.sleep,
+                                 on_transient=on_transient)
         except DailyLimitError as e:
             counters["phase2_failures"] += 1
             s.log(f"[{label} attempt {attempt} failed, daily limit: {_short(e, 200)}]")

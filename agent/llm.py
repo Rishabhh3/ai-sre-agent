@@ -21,6 +21,7 @@ DEFAULT_MODEL = "openai/gpt-oss-120b"
 PROVIDERS = ("groq", "ollama", "deepseek")
 MAX_429_RETRIES = 6
 MAX_WAIT_S = 90.0
+TRANSIENT_WAITS_S = (5.0, 15.0, 30.0)  # timeouts, dropped connections, 5xx: retry after these
 DEFAULT_NUM_CTX = 16384     # Ollama's own default (2048-4096) would silently cut the history
 DEFAULT_NUM_PREDICT = 8192  # caps one reply (thinking included) so a loop cannot run forever
 
@@ -172,6 +173,10 @@ def _ollama_errors() -> tuple[type[Exception], ...]:
 API_ERRORS: tuple[type[Exception], ...] = (groq.APIError, openai.APIError, httpx.HTTPError,
                                            ConnectionError, *_ollama_errors())
 RATE_LIMITS = (groq.RateLimitError, openai.RateLimitError)
+# Errors that say nothing about the request itself: the same call usually works a little later.
+TRANSIENT = (openai.APIConnectionError, openai.InternalServerError,  # includes timeouts
+             groq.APIConnectionError, groq.InternalServerError,
+             httpx.TimeoutException, httpx.NetworkError)
 
 
 class DailyLimitError(Exception):
@@ -196,23 +201,33 @@ def retry_after(error: Exception) -> float:
 
 
 async def call_llm(make_call: Callable[[], Awaitable[Any]], on_retry: Callable[[float], None],
-                   sleep: Sleep = asyncio.sleep, max_retries: int = MAX_429_RETRIES) -> Any:
+                   sleep: Sleep = asyncio.sleep, max_retries: int = MAX_429_RETRIES,
+                   on_transient: Callable[[float, Exception], None] | None = None) -> Any:
     """Run one LLM call; on a 429, wait as long as Groq asks and try again.
 
     A per-day limit raises DailyLimitError at once: retrying only burns requests
-    (rejected calls count against the daily request quota too)."""
-    for attempt in range(max_retries + 1):
+    (rejected calls count against the daily request quota too). A timeout, dropped
+    connection or server error is retried after TRANSIENT_WAITS_S, then raised."""
+    limited = transient = 0
+    while True:
         try:
             return await make_call()
         except RATE_LIMITS as e:
             if is_daily_limit(e):
                 raise DailyLimitError(" ".join(str(e).split())[:300]) from e
-            if attempt == max_retries:
+            if limited == max_retries:
                 raise
+            limited += 1
             wait = min(retry_after(e) + 0.5, MAX_WAIT_S)
             on_retry(wait)
-            await sleep(wait)
-    raise AssertionError("unreachable")
+        except TRANSIENT as e:
+            if transient == len(TRANSIENT_WAITS_S):
+                raise
+            wait = TRANSIENT_WAITS_S[transient]
+            transient += 1
+            if on_transient:
+                on_transient(wait, e)
+        await sleep(wait)
 
 
 def tokens_of(msg: BaseMessage | None) -> int:

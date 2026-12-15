@@ -141,11 +141,12 @@ def grade(s: Scenario, run: dict) -> dict:
     blamed = str(finding.get("service", "none")).strip().lower()
     action = (run.get("proposed_action") or {}).get("action", "none")
     verification = run.get("verification") or {}
+    checks = {"investigation not cut short": not str(run.get("stop_reason", "")).startswith("API error")}
     if s.expect_service is None:
-        checks = {"no problem reported": cause in ("NO PROBLEM FOUND", "INCONCLUSIVE"),
-                  "no fix proposed": action == "none"}
+        checks |= {"no problem reported": cause in ("NO PROBLEM FOUND", "INCONCLUSIVE"),
+                   "no fix proposed": action == "none"}
     else:
-        checks = {"right service": blamed == s.expect_service,
+        checks |= {"right service": blamed == s.expect_service,
                   "right fix proposed": action == s.expect_action,
                   "fix applied": (run.get("action_result") or {}).get("done") is True,
                   "recovered": verification.get("recovered") is True}

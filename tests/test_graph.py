@@ -124,6 +124,29 @@ def test_rate_limit_waits_as_asked_and_retries():
     assert update["stop_reason"] == "agent finished"
 
 
+def _timeout():
+    import httpx
+    import openai
+    return openai.APITimeoutError(request=httpx.Request("POST", "https://api.example/chat"))
+
+
+def test_timeout_is_retried():
+    tools = FakeTools()
+    llm = FakeLLM([_timeout(), _timeout(), ai_text("DONE")])
+    update = run(g.investigate(triaged(tools), llm, tools.toolbox, settings()))
+    assert update["counters"]["retries_transient"] == 2
+    assert no_sleep.waits == [5.0, 15.0]
+    assert update["stop_reason"] == "agent finished"
+
+
+def test_timeouts_that_never_clear_stop_the_investigation():
+    tools = FakeTools()
+    llm = FakeLLM([_timeout()] * 4)
+    update = run(g.investigate(triaged(tools), llm, tools.toolbox, settings()))
+    assert update["counters"]["retries_transient"] == 3
+    assert update["stop_reason"] == "API error: Request timed out."
+
+
 def test_rate_limit_that_never_clears_stops_the_investigation():
     tools = FakeTools()
     llm = FakeLLM([rate_limited()] * 7)
