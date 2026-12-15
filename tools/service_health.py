@@ -226,16 +226,19 @@ def get_service_health(window_minutes: int = 15) -> dict:
             continue
         entry = {"service": name, "reasons": reasons}
         if restarted > 0:
-            entry["restarts_in_window"] = {"now": restarted, "baseline": 0}
             entry["started_at"] = state["StartedAt"][:19] + "Z"
-        entry.update(_numbers(row, baseline.get(name), limit))
+        # numbers only where they say something: a reason, or at/above the baseline max
+        entry.update({k: v for k, v in _numbers(row, baseline.get(name), limit).items()
+                      if v["now"] >= v.get("baseline_max", v.get("baseline_avg", 0))})
         if clues:
             entry["crash_clues"] = clues
         unusual.append(entry)
 
-    return {
+    result = {
         "summary": _summary(len(unusual), names, baseline),
         "unusual": unusual,
         "normal": normal,
-        "suppressed_noise": suppressed,
     }
+    if suppressed:
+        result["suppressed_noise"] = suppressed
+    return result

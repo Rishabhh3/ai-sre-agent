@@ -87,3 +87,61 @@ def test_toolbox_normalize_and_text():
     assert box.read_only() == ["get_service_health", "get_recent_changes", "query_metrics",
                                "get_traces", "run_safe_command"]
     assert box.actions() == ["restart_service", "rollback_change"]
+
+
+# ---------- providers: Groq or a local Ollama model ----------
+
+def test_ollama_model_string(monkeypatch):
+    monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
+    assert (L.provider(), L.model_name(), L.model_id()) == ("ollama", "qwen3:8b", "ollama:qwen3:8b")
+    assert L.structured_method() == "json_schema"
+
+
+def test_groq_model_id_gets_its_prefix(monkeypatch):
+    monkeypatch.setenv("AGENT_MODEL", "openai/gpt-oss-120b")
+    assert L.model_id() == "groq:openai/gpt-oss-120b"
+    assert L.num_ctx() is None
+
+
+def test_make_model_for_ollama_sets_context_and_thinking(monkeypatch):
+    monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
+    for var in ("AGENT_NUM_CTX", "AGENT_THINKING", "AGENT_NUM_PREDICT"):
+        monkeypatch.delenv(var, raising=False)
+    model = L.make_model()
+    assert type(model).__name__ == "ChatOllama"
+    assert (model.model, model.num_ctx, model.reasoning, model.temperature) == ("qwen3:8b", 16384, True, 0)
+    assert L.model_options() == {"thinking": True, "num_ctx": 16384, "num_predict": 8192}
+
+    monkeypatch.setenv("AGENT_NUM_CTX", "8192")
+    monkeypatch.setenv("AGENT_THINKING", "off")
+    model = L.make_model()
+    assert (model.num_ctx, model.reasoning) == (8192, False)
+
+
+def test_bad_thinking_value_is_refused(monkeypatch):
+    monkeypatch.setenv("AGENT_THINKING", "maybe")
+    with pytest.raises(ValueError, match="AGENT_THINKING"):
+        L.thinking_on()
+
+
+def test_ollama_errors():
+    from ollama import ResponseError
+
+    broken = ResponseError('error parsing tool call: raw=\'{"name": "get_traces", '
+                           '"arguments": {"service": "svc-a"}}\'', 500)
+    assert isinstance(broken, L.API_ERRORS)
+    assert L.is_bad_request(broken) and L.is_tool_use_failure(broken)
+    specs = FakeTools().toolbox.schemas(["get_traces", "query_metrics"])
+    call = L.rescue_from_rejection(broken, specs)
+    assert (call["name"], call["args"]["service"]) == ("get_traces", "svc-a")
+    assert not L.is_bad_request(ResponseError("model runner has unexpectedly stopped", 500))
+
+
+def test_near_context_limit():
+    from langchain_core.messages import AIMessage
+
+    msg = AIMessage(content="", usage_metadata={"input_tokens": 15000, "output_tokens": 5,
+                                                "total_tokens": 15005})
+    assert L.near_context_limit(msg, 16384)
+    assert not L.near_context_limit(msg, 32768)
+    assert not L.near_context_limit(msg, None)

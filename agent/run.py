@@ -25,9 +25,17 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from agent.graph import Settings, build_graph
-from agent.llm import make_model, model_name, structured_method
+from agent.llm import (
+    make_model,
+    model_id,
+    model_options,
+    num_ctx,
+    provider,
+    structured_method,
+)
 from agent.report import DB_URL, PostgresReports
 from agent.runlog import append_run, run_record
+from agent.sysmon import MemorySampler, ollama_loaded
 from agent.tools import Toolbox
 
 warnings.filterwarnings("ignore", message=".*langchain.mcp.*is in beta")
@@ -170,35 +178,48 @@ async def main(argv=None) -> dict:
     args = parse_args(argv)
     sys.stdout.reconfigure(line_buffering=True)  # progress shows at once, even into a file
     load_dotenv()
-    model = model_name()
+    model, options = model_id(), model_options()
     llm = make_model()
     run_id = uuid.uuid4().hex[:12]
     thread_id = args.thread_id or run_id
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 200}
-    settings = Settings(structured_method=structured_method(model), report_store=PostgresReports())
+    settings = Settings(structured_method=structured_method(), report_store=PostgresReports(),
+                        context_limit=num_ctx())
     started = time.monotonic()
-    print(f"model: {model} | thread: {thread_id} | token budget: {settings.token_budget}")
+    print(f"model: {model} {json.dumps(options)} | thread: {thread_id} | "
+          f"token budget: {settings.token_budget} | keep rounds: {settings.keep_rounds}")
 
-    async with MCPAdapter(SERVERS) as adapter, open_checkpointer(args.checkpointer) as saver:
-        tools = Toolbox.from_langchain(await adapter.list_tools())
-        graph = build_graph(llm, tools, settings, checkpointer=saver)
-        payload = await first_payload(graph, config, args, run_id)
-        if payload is FINISHED:
-            return (await graph.aget_state(config)).values
-        resumed = not isinstance(payload, dict)
-        state = await drive(graph, config, payload, args)
+    loaded = []
+    with MemorySampler() as memory:
+        async with MCPAdapter(SERVERS) as adapter, open_checkpointer(args.checkpointer) as saver:
+            tools = Toolbox.from_langchain(await adapter.list_tools())
+            graph = build_graph(llm, tools, settings, checkpointer=saver)
+            payload = await first_payload(graph, config, args, run_id)
+            if payload is FINISHED:
+                return (await graph.aget_state(config)).values
+            resumed = not isinstance(payload, dict)
+            state = await drive(graph, config, payload, args)
+            if provider() == "ollama":
+                loaded = ollama_loaded()  # while the model is still in memory
 
     duration = time.monotonic() - started
     record = run_record(state, thread_id=thread_id, model=model, duration_s=duration, finished=True)
     record["resumed"] = resumed
+    record["model_options"] = options
+    record["memory"] = memory.result() | ({"ollama_loaded": loaded} if loaded else {})
     append_run(record)
     c = record["counters"]
+    mem = record["memory"]
     if state.get("report"):
         print(f"report: {state['report']['path']} (db id {state['report']['db_id']})")
     print(f"--- tool calls: {record['tool_calls']} | tokens: {record['tokens']} | "
           f"duration: {duration:.0f} s | empty endings: {c.get('empty_endings', 0)} | "
           f"nudges: {c.get('nudges', 0)} | rescued: {c.get('rescued_calls', 0)} | "
-          f"429 retries: {c.get('retries_429', 0)} | phase-2 failures: {c.get('phase2_failures', 0)} ---")
+          f"429 retries: {c.get('retries_429', 0)} | phase-2 failures: {c.get('phase2_failures', 0)} | "
+          f"context near limit: {c.get('context_near_limit', 0)} ---")
+    if mem.get("available"):
+        print(f"--- memory: peak pressure {mem['peak_pressure']} | lowest free {mem['min_free_pct']}% | "
+              f"max swap used {mem['max_swap_used_mb']} MB | swapouts {mem.get('swapouts_during_run')} ---")
     return state
 
 

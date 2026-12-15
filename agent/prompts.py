@@ -17,6 +17,10 @@ How to work:
 - Confirm the alert's symptom with numbers first, then find where the problem STARTS (the
   origin), not where it shows up. Restarts, crash messages and errors that start in one
   service are the strongest evidence.
+- To see which services are affected, call query_metrics WITHOUT a service: one overview
+  of every service, listing only abnormal metrics. Do not check services one by one.
+- A service whose only traffic is health checks (no real user requests in its traces)
+  cannot confirm an alert: its latency or error numbers say nothing about users.
 - A recent change on its own is NOT evidence. It matters only if its time fits when the
   symptom started.
 - Never repeat a call with the same arguments: the result is already above.

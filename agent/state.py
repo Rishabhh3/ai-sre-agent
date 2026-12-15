@@ -20,6 +20,7 @@ COUNTERS = (
     "missing_hypothesis",     # tool call refused because no hypothesis was stated
     "action_calls_refused",   # investigation asked for a tool it may not use
     "phase2_failures",        # structured-output attempts that failed (Finding or action)
+    "context_near_limit",     # prompt within 10% of the local model's context window (Ollama cuts silently)
 )
 
 

@@ -40,12 +40,12 @@ OptionalStr = Annotated[str | None, Blank]
 
 
 def _out(result) -> str:
-    """Scrub, then turn into compact text for the LLM.
+    """Scrub, then turn into compact JSON for the LLM (no indentation: fewer tokens).
 
     Final guard: if a flag name survived scrub(), redact it here and warn on stderr
     (never seen by the agent), so the leak gets fixed at its source.
     """
-    text, leaked = redact_flag_names(json.dumps(scrub(result), default=str, indent=1, ensure_ascii=False))
+    text, leaked = redact_flag_names(json.dumps(scrub(result), default=str, ensure_ascii=False, separators=(",", ":")))
     if leaked:
         log.warning("anti-cheat guard redacted flag name(s) that got past scrub(): %s", leaked)
     return text
@@ -73,11 +73,16 @@ def get_recent_changes(since_minutes: int = 120) -> str:
 
 @mcp.tool()
 def query_metrics(
-    service: str, metric: OptionalMetric = None, minutes: OptionalMinutes = 30
+    service: OptionalStr = None, metric: OptionalMetric = None, minutes: OptionalMinutes = 30
 ) -> str:
-    """Check ONE service's numbers over the last `minutes` (default 30), each judged
-    against that service's healthy baseline. Use it to confirm a symptom or find
-    when it started, e.g. after get_service_health points at a service.
+    """Metrics judged against each service's healthy baseline, over the last `minutes`
+    (default 30).
+    OVERVIEW (leave service out): every service at once, but only the metrics that are
+    abnormal now or were abnormal earlier in the window, one line each; normal services are
+    listed by name. Use this to find which services are affected, instead of checking
+    services one by one.
+    ONE SERVICE (service given): all five numbers for that service, to confirm a symptom or
+    find when it started.
     metric: latency_p95 (server p95, ms), error_rate (% of requests),
     request_rate (req/s), cpu (% of one core) or memory (% of memory limit).
     Leave it out to get all five.

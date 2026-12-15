@@ -1,4 +1,9 @@
-"""The LLM side: model setup, rate-limit retries, and recovering lost tool calls."""
+"""The LLM side: model setup, rate-limit retries, and recovering lost tool calls.
+
+AGENT_MODEL picks the provider and model, as init_chat_model understands it:
+  groq:openai/gpt-oss-120b (default; the "groq:" prefix is optional)
+  ollama:qwen3:8b          (local; AGENT_NUM_CTX, AGENT_THINKING, AGENT_NUM_PREDICT)
+"""
 import asyncio
 import json
 import os
@@ -7,11 +12,15 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import groq
+import httpx
 from langchain_core.messages import AIMessage, BaseMessage
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
+PROVIDERS = ("groq", "ollama")
 MAX_429_RETRIES = 6
 MAX_WAIT_S = 90.0
+DEFAULT_NUM_CTX = 16384     # Ollama's own default (2048-4096) would silently cut the history
+DEFAULT_NUM_PREDICT = 8192  # caps one reply (thinking included) so a loop cannot run forever
 
 # Groq takes reasoning_effort only for some models, each with its own values.
 # (model name prefix, allowed values, default)
@@ -25,10 +34,55 @@ JSON_SCHEMA_MODELS = ("openai/gpt-oss",)
 Sleep = Callable[[float], Awaitable[None]]
 
 
+def _provider_and_name() -> tuple[str, str]:
+    raw = (os.getenv("AGENT_MODEL") or DEFAULT_MODEL).strip()
+    head, _, rest = raw.partition(":")
+    if head in PROVIDERS and rest:
+        return head, rest
+    return "groq", raw  # e.g. "openai/gpt-oss-120b"
+
+
+def provider() -> str:
+    return _provider_and_name()[0]
+
+
 def model_name() -> str:
-    """AGENT_MODEL, with or without the 'groq:' prefix."""
-    name = os.getenv("AGENT_MODEL") or DEFAULT_MODEL
-    return name.removeprefix("groq:")
+    """The model's own name, without the provider prefix."""
+    return _provider_and_name()[1]
+
+
+def model_id() -> str:
+    """provider:name, as logged in runs/agent_runs.jsonl."""
+    return ":".join(_provider_and_name())
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+def thinking_on() -> bool:
+    """AGENT_THINKING: on (default) or off. Only used for Ollama (e.g. qwen3's thinking mode)."""
+    value = (os.getenv("AGENT_THINKING") or "on").strip().lower()
+    if value not in ("on", "off", "true", "false", "1", "0", "yes", "no"):
+        raise ValueError(f"AGENT_THINKING={value!r}: use on or off")
+    return value in ("on", "true", "1", "yes")
+
+
+def num_ctx() -> int | None:
+    """Ollama context window (tokens), or None for providers that manage their own."""
+    return _env_int("AGENT_NUM_CTX", DEFAULT_NUM_CTX) if provider() == "ollama" else None
+
+
+def model_options() -> dict:
+    """What else shaped the model's behaviour, for the run log."""
+    if provider() == "ollama":
+        return {"thinking": thinking_on(), "num_ctx": num_ctx(),
+                "num_predict": _env_int("AGENT_NUM_PREDICT", DEFAULT_NUM_PREDICT)}
+    effort = reasoning_effort(model_name(), os.getenv("AGENT_REASONING_EFFORT") or None)
+    return {"reasoning_effort": effort} if effort else {}
 
 
 def reasoning_effort(model: str, wanted: str | None = None) -> str | None:
@@ -41,18 +95,43 @@ def reasoning_effort(model: str, wanted: str | None = None) -> str | None:
     return None
 
 
-def structured_method(model: str) -> str:
+def structured_method(model: str | None = None) -> str:
+    """json_schema where the provider enforces the schema itself (no tool call needed)."""
+    if provider() == "ollama":
+        return "json_schema"  # Ollama's `format` = the JSON schema
+    model = model or model_name()
     return "json_schema" if model.startswith(JSON_SCHEMA_MODELS) else "function_calling"
 
 
 def make_model():
-    """ChatGroq for AGENT_MODEL. Groq's own retries are off: call_llm counts and waits."""
-    from langchain_groq import ChatGroq
+    """The chat model for AGENT_MODEL, through init_chat_model.
 
-    name = model_name()
+    Groq: its own retries are off, call_llm counts and waits.
+    Ollama: num_ctx set explicitly (else long investigations are silently cut off),
+    thinking on or off as AGENT_THINKING says."""
+    from langchain.chat_models import init_chat_model
+
+    prov, name = _provider_and_name()
+    if prov == "ollama":
+        opts = model_options()
+        return init_chat_model(f"ollama:{name}", temperature=0, num_ctx=opts["num_ctx"],
+                               reasoning=opts["thinking"], num_predict=opts["num_predict"])
     effort = reasoning_effort(name, os.getenv("AGENT_REASONING_EFFORT") or None)
     extra = {"reasoning_effort": effort} if effort else {}
-    return ChatGroq(model=name, temperature=0, max_retries=0, **extra)
+    return init_chat_model(f"groq:{name}", temperature=0, max_retries=0, **extra)
+
+
+def _ollama_errors() -> tuple[type[Exception], ...]:
+    try:
+        from ollama import RequestError, ResponseError
+    except ImportError:  # pragma: no cover - langchain-ollama is a dependency
+        return ()
+    return (ResponseError, RequestError)
+
+
+# Errors from any provider that end one LLM call (not the run): API, connection, server.
+API_ERRORS: tuple[type[Exception], ...] = (groq.APIError, httpx.HTTPError, ConnectionError,
+                                           *_ollama_errors())
 
 
 class DailyLimitError(Exception):
@@ -158,11 +237,12 @@ def rescue_from_reasoning(msg: AIMessage, specs: dict[str, dict]) -> dict | None
     return {"name": name, "args": args, "id": f"rescued_{abs(hash(reasoning)) % 10**8}"}
 
 
-def rescue_from_rejection(error: groq.BadRequestError, specs: dict[str, dict]) -> dict | None:
-    """A reply Groq rejected (tool_use_failed) may still hold a valid call to a real tool."""
+def rescue_from_rejection(error: Exception, specs: dict[str, dict]) -> dict | None:
+    """A rejected reply (Groq tool_use_failed, Ollama parse error) may still hold a valid
+    call to a real tool."""
     body = getattr(error, "body", None) or {}
     detail = body.get("error", body) if isinstance(body, dict) else {}
-    generation = str(detail.get("failed_generation") or "")
+    generation = str(detail.get("failed_generation") or "") or str(error)
     found = _last_json_object(generation)
     if not found:
         return None
@@ -174,5 +254,23 @@ def rescue_from_rejection(error: groq.BadRequestError, specs: dict[str, dict]) -
     return {"name": name, "args": args, "id": f"rescued_{abs(hash(generation)) % 10**8}"}
 
 
-def is_tool_use_failure(error: groq.BadRequestError) -> bool:
-    return "tool_use_failed" in str(error) or "tool call validation failed" in str(error).lower()
+def is_tool_use_failure(error: Exception) -> bool:
+    """The model wrote a broken tool call (Groq: tool_use_failed; Ollama: a parse error)."""
+    text = str(error).lower()
+    return ("tool_use_failed" in text or "tool call validation failed" in text
+            or "error parsing tool call" in text)
+
+
+def is_bad_request(error: Exception) -> bool:
+    """A rejected reply worth correcting (not a network or server failure)."""
+    if isinstance(error, groq.BadRequestError):
+        return True
+    return isinstance(error, _ollama_errors()) and is_tool_use_failure(error)
+
+
+def near_context_limit(msg: BaseMessage | None, limit: int | None, share: float = 0.9) -> bool:
+    """Ollama keeps only the last num_ctx tokens of a prompt, silently. Flag prompts close to it."""
+    if not limit:
+        return False
+    used = (getattr(msg, "usage_metadata", None) or {}).get("input_tokens", 0)
+    return used >= limit * share

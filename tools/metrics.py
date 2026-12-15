@@ -10,7 +10,7 @@ from statistics import fmean
 from typing import Literal, get_args
 
 from tools.baseline import SERVER, load_baseline
-from tools.prometheus import range_query
+from tools.prometheus import range_query, range_query_by
 from tools.service_health import (
     CPU_MIN_GAP,
     CPU_RATIO,
@@ -19,8 +19,11 @@ from tools.service_health import (
     cpu_floor,
     cpu_in_words,
     cpu_is_high,
+    cpu_limit_cores,
     resolve_service,
+    shop_services,
 )
+from tools.service_health import _docker as docker_json
 
 Metric = Literal["latency_p95", "error_rate", "request_rate", "cpu", "memory"]
 METRICS: tuple[str, ...] = get_args(Metric)
@@ -47,21 +50,30 @@ BASELINE_FIELDS = {
 }
 
 
-def _promql(metric: str, service: str) -> str:
-    """Query for one series. `service` is already checked against the real service list."""
-    spans = f'{SERVER}, service_name="{service}"'
-    calls = f"sum(rate(traces_span_metrics_calls_total{{{spans}}}[5m]))"
+def _promql(metric: str, service: str | None = None) -> str:
+    """Query for one service's series, or (service=None) one series per service.
+
+    `service` is already checked against the real service list."""
+    if service is None:  # grouped: span metrics by service_name, container metrics by container_name
+        spans, by_svc, by_ctr = SERVER, " by (service_name)", " by (container_name)"
+        cpu_sel, mem_sel = "", ""
+    else:
+        spans, by_svc, by_ctr = f'{SERVER}, service_name="{service}"', "", ""
+        cpu_sel = mem_sel = f'container_name="{service}"'
+    calls = f"sum{by_svc}(rate(traces_span_metrics_calls_total{{{spans}}}[5m]))"
     if metric == "latency_p95":
         buckets = f"traces_span_metrics_duration_milliseconds_bucket{{{spans}}}"
-        return f"histogram_quantile(0.95, sum by (le)(rate({buckets}[5m])))"
+        le = "le, service_name" if service is None else "le"
+        return f"histogram_quantile(0.95, sum by ({le})(rate({buckets}[5m])))"
     if metric == "error_rate":
-        errors = f'traces_span_metrics_calls_total{{{spans}, status_code="STATUS_CODE_ERROR"}}'
-        return f"100 * (sum(rate({errors}[5m])) or vector(0)) / {calls}"
+        errors = f'sum{by_svc}(rate(traces_span_metrics_calls_total{{{spans}, status_code="STATUS_CODE_ERROR"}}[5m]))'
+        zero = "vector(0)" if service is not None else f"0 * {calls}"
+        return f"100 * ({errors} or {zero}) / {calls}"
     if metric == "request_rate":
         return calls
     if metric == "cpu":
-        return f'max(100 * rate(container_cpu_usage_nanoseconds_total{{container_name="{service}"}}[2m]) / 1e9)'
-    return f'max(container_memory_percent_ratio{{container_name="{service}"}})'
+        return f"max{by_ctr}(100 * rate(container_cpu_usage_nanoseconds_total{{{cpu_sel}}}[2m]) / 1e9)"
+    return f"max{by_ctr}(container_memory_percent_ratio{{{mem_sel}}})"
 
 
 def _now() -> float:
@@ -177,7 +189,8 @@ def _summarise(metric, points, expected, step, minutes, base, req_at, cpu_limit=
             "no data: no traced requests in window" if metric in SPAN_METRICS
             else "no data in window"
         )
-        out["data_gaps"] = gaps
+        if gaps:
+            out["data_gaps"] = gaps
         return out
 
     nums = [v for _, v in values]
@@ -191,7 +204,8 @@ def _summarise(metric, points, expected, step, minutes, base, req_at, cpu_limit=
     typical, lo, hi = _range(metric, base)
     if typical is None:
         out["verdict"] = "not judged: no baseline for this metric"
-        out["data_gaps"] = gaps
+        if gaps:
+            out["data_gaps"] = gaps
         return out
     out["baseline"] = _r(typical)
     out["normal_range"] = [_r(lo if lo is not None else typical), _r(hi if hi is not None else typical)]
@@ -205,28 +219,37 @@ def _summarise(metric, points, expected, step, minutes, base, req_at, cpu_limit=
             first + " (already abnormal at window start)" if abnormal[0] == expected[0] else first
         )
         out["abnormal_for"] = f"{min(len(abnormal) * step // 60, minutes)} of {minutes} min"
-    out["data_gaps"] = gaps
+        out["abnormal_points"] = len(abnormal)
+    if gaps:
+        out["data_gaps"] = gaps
     return out
 
 
-def query_metrics(service: str, metric: str | None = None, minutes: int = 30) -> dict:
-    """Summarise one metric (or all five) for one service over the last `minutes`.
-
-    A blank `metric` ("" or spaces) means all five, the same as None.
-    """
-    service, problem = resolve_service(service)
-    if problem:
-        return problem
-    metric = (metric or "").strip() or None
-    if metric is not None and metric not in METRICS:
-        return {"error": f"Unknown metric '{metric}'. Valid metrics: {', '.join(METRICS)}"}
-
+def _window(minutes: int) -> tuple[int, int, int, list[int]]:
     minutes = max(5, min(int(minutes), 1440))
     step = 60 if minutes <= 120 else math.ceil(minutes / 120) * 60  # at most ~120 points
     end = int(_now()) // 60 * 60
     start = end - minutes * 60
-    expected = list(range(start, end + 1, step))
+    return minutes, step, start, list(range(start, end + 1, step))
 
+
+def query_metrics(service: str | None = None, metric: str | None = None, minutes: int = 30) -> dict:
+    """Summarise one metric (or all five) for one service over the last `minutes`.
+
+    No service (None or blank): an overview of every service, listing only abnormal metrics.
+    A blank `metric` ("" or spaces) means all five, the same as None.
+    """
+    metric = (metric or "").strip() or None
+    if metric is not None and metric not in METRICS:
+        return {"error": f"Unknown metric '{metric}'. Valid metrics: {', '.join(METRICS)}"}
+    if not (service or "").strip():
+        return overview(metric, minutes)
+    service, problem = resolve_service(service)
+    if problem:
+        return problem
+
+    minutes, step, start, expected = _window(minutes)
+    end = expected[-1]
     baselines, baseline_note = _load()
     base = baselines.get(service, {})
     wanted = [metric] if metric else list(METRICS)
@@ -235,12 +258,94 @@ def query_metrics(service: str, metric: str | None = None, minutes: int = 30) ->
     req_at = {t: v for t, v in series.get("request_rate", []) if math.isfinite(v)}
     cpu_limit = container_cpu_limit(service) if "cpu" in wanted else None
 
+    metrics = {}
+    for m in wanted:
+        summary = _summarise(m, series[m], expected, step, minutes, base, req_at, cpu_limit)
+        summary.pop("abnormal_points", None)
+        metrics[m] = summary
     return {
         "service": service,
         "window": f"{_iso(start)} to {_iso(end)} ({minutes} min, a point every {step // 60} min)",
         "baseline": baseline_note,
-        "metrics": {
-            m: _summarise(m, series[m], expected, step, minutes, base, req_at, cpu_limit)
-            for m in wanted
-        },
+        "metrics": metrics,
     }
+
+
+# ---------- overview: every service at once, only what is abnormal ----------
+
+OVERVIEW_MIN_POINTS = 3  # abnormal earlier in the window (normal now) needs this many points
+
+
+def _cpu_limits(names: list[str]) -> dict[str, float | None]:
+    try:
+        return {i["Name"].lstrip("/"): cpu_limit_cores(i.get("HostConfig"))
+                for i in docker_json("inspect", *names)}
+    except Exception:  # noqa: BLE001 - limits only refine the CPU verdict
+        return {}
+
+
+def _overview_line(service: str, metric: str, out: dict, now_bad: bool) -> str:
+    """One abnormal metric as one line, e.g.
+    'checkout latency_p95: now 2450 ms (server p95), normal 220-363: ABOVE NORMAL (7.5x baseline),
+    rising, abnormal since 14:23Z (25 of 30 min)'."""
+    lo, hi = out.get("normal_range", ["?", "?"])
+    text = f"{service} {metric}: now {out.get('now')} {out['unit']}, normal {lo:g}-{hi:g}: "
+    since = str(out.get("first_abnormal_at", "")).replace("T", " ").split(" ", 1)[-1]
+    if now_bad:
+        text += out["verdict"]
+        if out.get("trend") not in (None, "flat"):
+            text += f", {out['trend']}"
+        return text + f"; abnormal for {out.get('abnormal_for')}, first at {since}"
+    return text + f"normal now; was abnormal for {out.get('abnormal_for')}, first at {since}"
+
+
+def overview(metric: str | None = None, minutes: int = 30) -> dict:
+    """All services, five metrics each, judged against their own baselines, with one
+    query per metric. Only abnormal metrics are listed in detail; normal services by name."""
+    minutes, step, start, expected = _window(minutes)
+    end = expected[-1]
+    baselines, baseline_note = _load()
+    names = shop_services()
+    wanted = [metric] if metric else list(METRICS)
+    fetch = set(wanted) | ({"request_rate"} if set(wanted) & set(SPAN_METRICS) else set())
+    label = {m: "service_name" if m in SPAN_METRICS else "container_name" for m in fetch}
+    series = {m: range_query_by(_promql(m), label[m], start, end, step) for m in fetch}
+    limits = _cpu_limits(names) if "cpu" in wanted else {}
+
+    abnormal, normal, no_baseline = [], [], []
+    for name in names:
+        base = baselines.get(name)
+        if not base:
+            no_baseline.append(name)
+            continue
+        req_at = {t: v for t, v in series.get("request_rate", {}).get(name, []) if math.isfinite(v)}
+        found = []
+        for m in wanted:
+            points = series[m].get(name, [])
+            if not points:
+                continue  # no traced requests / no container data: nothing to judge
+            out = _summarise(m, points, expected, step, minutes, base, req_at, limits.get(name))
+            now_bad = out["verdict"].startswith(("ABOVE", "BELOW"))
+            if not now_bad and out.get("abnormal_points", 0) < OVERVIEW_MIN_POINTS:
+                continue
+            found.append(_overview_line(name, m, out, now_bad))
+            continue
+        if found:
+            abnormal += found
+        else:
+            normal.append(name)
+
+    services = sorted({line.split(" ", 1)[0] for line in abnormal})
+    summary = (f"{len(abnormal)} abnormal metric(s) in {len(services)} of {len(names)} services: "
+               f"{', '.join(services)}" if abnormal
+               else f"all {len(names) - len(no_baseline)} services with a baseline look normal")
+    result = {
+        "summary": summary,
+        "window": f"{_iso(start)} to {_iso(end)} ({minutes} min)",
+        "baseline": baseline_note,
+        "abnormal": abnormal,
+        "normal": normal,
+    }
+    if no_baseline:
+        result["no_baseline"] = no_baseline
+    return result

@@ -350,3 +350,52 @@ def test_daily_limit_is_not_retried():
     out = run(g.conclude(triaged(tools), llm2, settings()))
     assert out["finding"]["likely_cause"] == "INCONCLUSIVE"   # stopped, did not burn retries
     assert out["counters"]["phase2_failures"] == 1 and len(llm2.structured) == 1
+
+
+# ---------- context window, local-model errors, service names ----------
+
+def test_investigate_sends_only_recent_rounds():
+    tools = FakeTools()
+    state = triaged(tools)
+    s = settings()
+    s.keep_rounds = 2
+    llm = FakeLLM([ai_call("query_metrics", service=f"svc-{i}", call_id=f"c{i}") for i in range(4)]
+                  + [ai_text("LIKELY CAUSE: NO PROBLEM FOUND")])
+    for _ in range(4):
+        state = apply(state, run(g.investigate(state, llm, tools.toolbox, s)))
+        state = apply(state, run(g.act(state, tools.toolbox, s)))
+    run(g.investigate(state, llm, tools.toolbox, s))
+    last = llm.seen[-1]
+    assert len(state["messages"]) == 2 + 4 * 2           # the state keeps everything
+    assert len(last) == 2 + 1 + 2 * 2                    # head + summary + 2 rounds
+    assert "4 of 12 tool calls used" in last[2].content
+    assert '"service": "svc-0"' in last[2].content       # older call, digested
+
+
+def test_context_near_limit_is_counted():
+    tools = FakeTools()
+    state = triaged(tools)
+    s = settings()
+    s.context_limit = 100
+    update = run(g.investigate(state, FakeLLM([ai_call("get_traces", service="svc-a")]), tools.toolbox, s))
+    assert update["counters"]["context_near_limit"] == 1  # 90 input tokens of 100
+
+
+def test_local_model_down_stops_the_investigation():
+    from ollama import ResponseError
+
+    tools = FakeTools()
+    state = triaged(tools)
+    llm = FakeLLM([ResponseError("model runner has unexpectedly stopped", 500)])
+    update = run(g.investigate(state, llm, tools.toolbox, settings()))
+    assert update["stop_reason"].startswith("API error: model runner has unexpectedly stopped")
+
+
+def test_finding_service_name_is_normalised():
+    health = json.dumps({"unusual": [{"service": "svc-a"}], "normal": ["svc-b"]})
+    tools = FakeTools({"get_service_health": health})
+    state = triaged(tools)
+    found = Finding(likely_cause="svc-a is failing", service="Service SVC-A", confidence="high",
+                    evidence=["errors start in svc-a"])
+    update = run(g.conclude(state, FakeLLM(structured=[found]), settings()))
+    assert update["finding"]["service"] == "svc-a"

@@ -18,17 +18,20 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-import groq
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
 from agent import prompts, remediate
+from agent.context import as_text, build_context, hypotheses_text
 from agent.llm import (
+    API_ERRORS,
     DailyLimitError,
     Sleep,
     call_llm,
+    is_bad_request,
     is_empty,
     is_tool_use_failure,
+    near_context_limit,
     rescue_from_reasoning,
     rescue_from_rejection,
     tokens_of,
@@ -56,6 +59,9 @@ class Settings:
     max_invalid_replies: int = 3
     conclude_retries: int = 2           # extra attempts after the first
     structured_method: str = "json_schema"
+    keep_rounds: int = field(default_factory=lambda: _env_int("AGENT_KEEP_ROUNDS", 3))
+    conclude_keep_rounds: int = field(default_factory=lambda: _env_int("AGENT_CONCLUDE_KEEP_ROUNDS", 5))
+    context_limit: int | None = None    # the local model's num_ctx, to flag silent cut-offs
     changes_minutes: int = 120
     verify_interval_s: int = 30
     verify_timeout_s: int = 300
@@ -123,9 +129,15 @@ async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
     allowed = [*tools.read_only(), UPDATE_HYPOTHESIS]
     bound = llm.bind_tools(tools.investigation_specs())
     update: dict = {"steps": state.get("steps", 0) + 1, "counters": counters}
+    context = build_context(state["messages"], state.get("hypotheses") or [],
+                            state.get("tool_history") or [], s.max_tool_calls, s.keep_rounds)
     try:
-        ai = await call_llm(lambda: bound.ainvoke(state["messages"]), on_retry, s.sleep)
-    except groq.BadRequestError as e:
+        ai = await call_llm(lambda: bound.ainvoke(context), on_retry, s.sleep)
+    except DailyLimitError as e:
+        return update | {"stop_reason": f"API error: {_short(e)}"}
+    except API_ERRORS as e:  # rejected replies, limits, connection and server errors
+        if not is_bad_request(e):
+            return update | {"stop_reason": f"API error: {_short(e)}"}
         counters["invalid_tool_calls"] += 1
         call = rescue_from_rejection(e, tools.schemas(allowed)) if is_tool_use_failure(e) else None
         if call:
@@ -134,9 +146,11 @@ async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
         if is_tool_use_failure(e) and counters["invalid_tool_calls"] <= s.max_invalid_replies:
             return update | {"messages": [HumanMessage(prompts.INVALID_CALL.format(error=_short(e)))]}
         return update | {"stop_reason": f"API error: {_short(e)}"}
-    except (groq.APIError, DailyLimitError) as e:  # limits, connection, server errors
-        return update | {"stop_reason": f"API error: {_short(e)}"}
 
+    if near_context_limit(ai, s.context_limit):
+        counters["context_near_limit"] += 1
+        used = (ai.usage_metadata or {}).get("input_tokens")
+        s.log(f"[warning: prompt used {used} tokens, close to the {s.context_limit}-token context]")
     update["tokens"] = tokens + tokens_of(ai)
     if ai.tool_calls:
         return update | {"messages": [ai]}
@@ -250,15 +264,6 @@ def after_act(state: State) -> str:
 
 # ---------- conclude ----------
 
-def _hypotheses_text(hypotheses: list[Hypothesis]) -> str:
-    if not hypotheses:
-        return ""
-    lines = [f"- [{h['status']}] {h['text']}" + (f" (evidence: {'; '.join(h['evidence'])})"
-                                                 if h["evidence"] else "")
-             for h in hypotheses]
-    return "\nYour hypotheses:\n" + "\n".join(lines)
-
-
 async def structured_call(llm, schema, messages, s: Settings, counters: dict,
                           label: str) -> tuple[object | None, int]:
     """Phase-2 style: ask for `schema`, retrying; returns (parsed or None, tokens used)."""
@@ -276,7 +281,7 @@ async def structured_call(llm, schema, messages, s: Settings, counters: dict,
             counters["phase2_failures"] += 1
             s.log(f"[{label} attempt {attempt} failed, daily limit: {_short(e, 200)}]")
             break  # no point retrying today
-        except groq.APIError as e:
+        except API_ERRORS as e:
             counters["phase2_failures"] += 1
             s.log(f"[{label} attempt {attempt} failed: {_short(e, 200)}]")
             continue
@@ -290,37 +295,33 @@ async def structured_call(llm, schema, messages, s: Settings, counters: dict,
 
 
 def transcript(messages: list) -> list:
-    """The investigation as plain text: system prompt + one message with every step.
+    """The messages as plain text (see context.as_text); nudges left out."""
+    return as_text([m for m in messages
+                    if not (isinstance(m, HumanMessage) and m.content == prompts.NUDGE)])
 
-    Sent to the Finding step instead of the raw history: with tool calls in the
-    history, gpt-oss tends to call a tool again even when none is offered."""
-    system = next((m for m in messages if isinstance(m, SystemMessage)), None)
-    lines = []
-    for m in messages:
-        if isinstance(m, SystemMessage):
-            continue
-        if isinstance(m, AIMessage):
-            if str(m.content).strip():
-                lines.append(f"[agent] {m.content}")
-            for tc in m.tool_calls:
-                args = {k: v for k, v in (tc.get("args") or {}).items() if k != "hypothesis"}
-                why = (tc.get("args") or {}).get("hypothesis")
-                lines.append(f"[call] {tc['name']}({json.dumps(args)})" + (f"  checking: {why}" if why else ""))
-        elif isinstance(m, ToolMessage):
-            lines.append(f"[result of {m.name}]\n{m.content}")
-        elif isinstance(m, HumanMessage) and m.content not in (prompts.NUDGE,):
-            lines.append(str(m.content))
-    out = [system] if system else []
-    return [*out, HumanMessage("\n\n".join(lines))]
+
+def _canonical_service(name: str, services: list[str]) -> str:
+    """'Service Alpha' -> 'alpha' when it names a known service; otherwise as given."""
+    plain = name.strip().lower()
+    for candidate in (plain, plain.removeprefix("service ").strip(), plain.removesuffix(" service").strip()):
+        if candidate in services:
+            return candidate
+    return name.strip()
 
 
 async def conclude(state: State, llm, s: Settings) -> dict:
     counters = bump(state)
-    prompt = [*transcript(state["messages"]),
-              HumanMessage(prompts.CONCLUDE.format(hypotheses=_hypotheses_text(state.get("hypotheses") or [])))]
+    context = build_context(state["messages"], state.get("hypotheses") or [],
+                            state.get("tool_history") or [], s.max_tool_calls,
+                            s.conclude_keep_rounds)
+    hypotheses = state.get("hypotheses") or []
+    listed = f"\nYour hypotheses:\n{hypotheses_text(hypotheses)}" if hypotheses else ""
+    prompt = [*transcript(context), HumanMessage(prompts.CONCLUDE.format(hypotheses=listed))]
     finding, used = await structured_call(llm, Finding, prompt, s, counters, "conclude")
-    return {"finding": (finding or FALLBACK_FINDING).model_dump(),
-            "tokens": state.get("tokens", 0) + used, "counters": counters}
+    out = (finding or FALLBACK_FINDING).model_dump()
+    if out["service"].strip().lower() != "none":
+        out["service"] = _canonical_service(out["service"], remediate.known_services(state))
+    return {"finding": out, "tokens": state.get("tokens", 0) + used, "counters": counters}
 
 
 # ---------- the graph ----------

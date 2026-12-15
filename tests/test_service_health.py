@@ -48,7 +48,7 @@ def run(monkeypatch, baseline=BASELINE, prom=fake_prom):
 
 def test_output_shape(monkeypatch):
     result = run(monkeypatch)
-    assert set(result) == {"summary", "unusual", "normal", "suppressed_noise"}
+    assert set(result) == {"summary", "unusual", "normal", "suppressed_noise"}  # noise found here
     assert result["summary"] == "1 of 3 services looks unusual"
     assert result["normal"] == ["cart", "checkout"]  # names only, no numbers
     assert [u["service"] for u in result["unusual"]] == ["recommendation"]
@@ -66,7 +66,7 @@ def test_crash_loop_details_with_baselines(monkeypatch):
         "restarted 2x in the last 15 min (baseline: 0)",
         "crash messages in recent logs (see crash_clues)",
     ]  # cpu 6.5% is 4.3x baseline but low in absolute terms: no reason
-    assert rec["restarts_in_window"] == {"now": 2, "baseline": 0}
+    assert "restarts_in_window" not in rec      # the first reason already says it
     assert rec["cpu_pct_of_core"] == {"now": 6.5, "now_in_words": "6.5% of one core (low)",
                                       "baseline_avg": 1.5, "baseline_max": 1.96}
     # memory 40% vs max 39%: shown for context, but not clearly above, so no reason
@@ -107,7 +107,7 @@ def test_all_normal_summary(monkeypatch):
     assert result["summary"] == "All 3 services look normal compared with baseline"
     assert result["unusual"] == []
     assert result["normal"] == ["cart", "checkout", "recommendation"]
-    assert result["suppressed_noise"] == []
+    assert "suppressed_noise" not in result     # left out when empty
 
 
 def test_missing_baseline_is_said(monkeypatch):
@@ -160,3 +160,16 @@ def test_compare_rules():
     ]
     # no baseline: no judgement
     assert sh._compare({"cpu_pct_of_core": 50.0, "mem_pct_of_limit": 90.0}, None) == []
+
+
+def test_numbers_left_out_when_below_the_baseline_max(monkeypatch):
+    def quiet(promql, *a, **k):
+        if "resets" in promql:
+            return {"recommendation": 1.0}
+        if "cpu" in promql:
+            return {"cart": 0.5, "checkout": 2.0, "recommendation": 1.2}
+        return {"cart": 30.0, "checkout": 70.0, "recommendation": 36.0}
+
+    rec = run(monkeypatch, prom=quiet)["unusual"][0]
+    assert rec["service"] == "recommendation"
+    assert "cpu_pct_of_core" not in rec and "mem_pct_of_limit" not in rec

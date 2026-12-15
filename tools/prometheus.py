@@ -34,3 +34,18 @@ def range_query(promql: str, start: int, end: int, step: int) -> list[tuple[int,
     if not results:
         return []
     return [(int(float(t)), float(v)) for t, v in results[0]["values"]]
+
+
+def range_query_by(promql: str, label: str, start: int, end: int,
+                   step: int) -> dict[str, list[tuple[int, float]]]:
+    """Run a range query that yields one series per `label` value: {value: [(time, number)]}."""
+    resp = httpx.get(
+        f"{PROM_URL}/api/v1/query_range",
+        params={"query": promql, "start": start, "end": end, "step": step},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return {
+        r["metric"].get(label, "?"): [(int(float(t)), float(v)) for t, v in r["values"]]
+        for r in resp.json()["data"]["result"]
+    }
