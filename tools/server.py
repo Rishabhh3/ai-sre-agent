@@ -10,6 +10,8 @@ from pydantic import BeforeValidator
 from tools.changelog import get_recent_changes as _get_recent_changes
 from tools.metrics import Metric
 from tools.metrics import query_metrics as _query_metrics
+from tools.safe_command import Command as SafeCommand
+from tools.safe_command import run_safe_command as _run_safe_command
 from tools.scrub import redact_flag_names, scrub
 from tools.service_health import get_service_health as _get_service_health
 from tools.traces import get_traces as _get_traces
@@ -33,6 +35,7 @@ OptionalMetric = Annotated[Metric | None, Blank]
 OptionalMinutes = Annotated[int | None, Blank]
 OptionalInt = Annotated[int | None, Blank]
 OptionalTraceKind = Annotated[Literal["errors", "slow"] | None, Blank]
+OptionalStr = Annotated[str | None, Blank]
 
 
 def _out(result) -> str:
@@ -52,7 +55,9 @@ def get_service_health() -> str:
     """Call this FIRST in every investigation.
     Lists services that look unusual vs their own baseline (restarts, crash
     clues, CPU or memory well above normal) with the reasons and every number
-    next to its baseline value. Normal services are listed by name only.
+    next to its baseline value. CPU counts only when it is over 1.5x baseline AND
+    high in absolute terms (over 25% of one core, or half the container's CPU limit).
+    Normal services are listed by name only.
     Restarts and crashes are the strongest clues."""
     return _out(_get_service_health())
 
@@ -96,14 +101,31 @@ def get_traces(
     (e.g. frontend → checkout → payment), an example error message and the first and
     last error time (UTC). error_rate_in_recent_sample is the share of the most recent
     traces that failed; failed_traces_examined says whether `limit` cut the list short.
-    kind="slow": the slowest requests through the service grouped by operation, with
-    average duration vs the healthy baseline and how the time splits across services.
+    kind="slow": the slowest requests through the service grouped by operation. Each
+    operation's recent p95 is judged against its healthy p95 (the slowest requests are
+    always above average, so "within normal range" means no real slowdown), with how
+    the time splits across services.
     Use it after get_service_health or query_metrics points at a service, to see
     WHERE requests fail or spend their time. Known background traffic is excluded."""
     return _out(_get_traces(
         service, kind or "errors",
         15 if minutes is None else minutes, 20 if limit is None else limit,
     ))
+
+
+@mcp.tool()
+def run_safe_command(command: SafeCommand, container: OptionalStr = None) -> str:
+    """Run one read-only diagnostic command from a fixed menu (no shell).
+    command:
+      list_containers: every shop container with its status and uptime (no container needed)
+      disk_usage: df -h inside the container
+      container_config: image, command, restart policy and env vars (secrets redacted)
+      network_settings: tc qdisc show inside the container (added delay / packet loss rules)
+      recent_output: the container's last 50 output lines (UTC timestamps)
+    container: a service name from get_service_health or list_containers.
+    Minimal images may lack df or tc; the result then says so. Output is cut to about
+    60 lines / 3000 characters, with a note when cut."""
+    return _out(_run_safe_command(command, container))
 
 
 if __name__ == "__main__":

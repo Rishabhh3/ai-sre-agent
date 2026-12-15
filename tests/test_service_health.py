@@ -18,7 +18,7 @@ def fake_prom(query):
     if "resets" in query:
         return {"recommendation": 2.0}
     if "cpu" in query:
-        return {"cart": 0.6, "checkout": 3.7, "recommendation": 6.5}
+        return {"cart": 0.6, "checkout": 7.5, "recommendation": 6.5}
     return {"cart": 75.0, "checkout": 91.0, "recommendation": 40.0}
 
 
@@ -65,10 +65,10 @@ def test_crash_loop_details_with_baselines(monkeypatch):
     assert rec["reasons"] == [
         "restarted 2x in the last 15 min (baseline: 0)",
         "crash messages in recent logs (see crash_clues)",
-        "cpu 6.5% of a core vs baseline avg 1.5% (4.3x)",
-    ]
+    ]  # cpu 6.5% is 4.3x baseline but low in absolute terms: no reason
     assert rec["restarts_in_window"] == {"now": 2, "baseline": 0}
-    assert rec["cpu_pct_of_core"] == {"now": 6.5, "baseline_avg": 1.5, "baseline_max": 1.96}
+    assert rec["cpu_pct_of_core"] == {"now": 6.5, "now_in_words": "6.5% of one core (low)",
+                                      "baseline_avg": 1.5, "baseline_max": 1.96}
     # memory 40% vs max 39%: shown for context, but not clearly above, so no reason
     assert rec["mem_pct_of_limit"] == {"now": 40.0, "baseline_avg": 35.0, "baseline_max": 39.0}
 
@@ -118,14 +118,37 @@ def test_missing_baseline_is_said(monkeypatch):
     assert "mem_pct_of_limit" not in rec
 
 
+def test_low_cpu_at_twice_baseline_is_normal(monkeypatch):
+    # checkout at 7.5% of one core vs a 3.65% baseline: 2x, but low in absolute terms
+    result = run(monkeypatch)
+    assert "checkout" in result["normal"]
+    assert sh._compare({"cpu_pct_of_core": 7.5, "mem_pct_of_limit": 70.0}, BASELINE["checkout"]) == []
+    assert sh.cpu_in_words(7.5, None) == "7.5% of one core (low)"
+
+
+def test_cpu_limit_from_docker_inspect():
+    assert sh.cpu_limit_cores({"NanoCpus": 500_000_000}) == 0.5
+    assert sh.cpu_limit_cores({"NanoCpus": 0, "CpuQuota": 50_000, "CpuPeriod": 100_000}) == 0.5
+    assert sh.cpu_limit_cores({"NanoCpus": 0, "CpuQuota": 0, "CpuPeriod": 0}) is None
+    assert sh.cpu_limit_cores(None) is None
+    assert sh.cpu_floor(None) == 25.0 and sh.cpu_floor(0.5) == 25.0 and sh.cpu_floor(2) == 100.0
+
+
 def test_compare_rules():
     normal = {"cpu_pct_avg": 1.5, "cpu_pct_max": 1.96, "mem_pct_max": 99.3}
-    # real leak numbers: CPU jump is flagged
-    assert sh._compare({"cpu_pct_of_core": 6.5, "mem_pct_of_limit": 38.0}, normal) == [
-        "cpu 6.5% of a core vs baseline avg 1.5% (4.3x)"
+    # 4.3x baseline but only 6.5% of one core: not flagged
+    assert sh._compare({"cpu_pct_of_core": 6.5, "mem_pct_of_limit": 38.0}, normal) == []
+    # over 1.5x AND over 25% of one core: flagged
+    assert sh._compare({"cpu_pct_of_core": 30.0, "mem_pct_of_limit": 38.0}, normal) == [
+        "cpu 30% of one core (high) vs baseline avg 1.5% (20.0x)"
     ]
-    # just over 1.5x and 2 points above: flagged
-    assert sh._compare({"cpu_pct_of_core": 3.6, "mem_pct_of_limit": 38.0}, normal) != []
+    # high but normal for this service (under 1.5x its own average): not flagged
+    busy = {"cpu_pct_avg": 60.0, "mem_pct_max": 99.0}
+    assert sh._compare({"cpu_pct_of_core": 80.0, "mem_pct_of_limit": 38.0}, busy) == []
+    # with a CPU limit the floor is half the limit: 0.2 cores -> 10% of one core
+    assert sh._compare({"cpu_pct_of_core": 12.0, "mem_pct_of_limit": 38.0}, normal, limit=0.2) == [
+        "cpu 12% of one core, 60% of its 0.2-core limit (high) vs baseline avg 1.5% (8.0x)"
+    ]
     # high memory that is normal for this service: not flagged
     assert sh._compare({"cpu_pct_of_core": 1.8, "mem_pct_of_limit": 99.0}, normal) == []
     # tiny numbers: 0.2% -> 0.6% is "3x" but not meaningful

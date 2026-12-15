@@ -3,8 +3,11 @@ import json
 import logging
 import math
 import sys
+from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
+
+import httpx
 
 from tools.config import HIDDEN
 from tools.prometheus import instant_query
@@ -12,7 +15,15 @@ from tools.prometheus import instant_query
 BASELINE_FILE = Path("baseline/baseline.json")
 SERVER = 'span_kind="SPAN_KIND_SERVER", span_name!~".*(flagservice|flagd|grafana|jaeger).*"'
 
+SELF_TIME_MIN_TRACES = 10  # an operation needs this many traces for a self-time p95
+
 log = logging.getLogger(__name__)
+
+
+def p95(values: list[float]) -> float:
+    """Nearest-rank 95th percentile."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
 
 
 def _one(query: str, at: float | None = None) -> float:
@@ -65,6 +76,42 @@ def _health_problems(w: str, window_minutes: int, at: float | None = None) -> li
     return problems
 
 
+def capture_self_time(services: list[str], start_ns: int, end_ns: int) -> dict:
+    """p95 self-time of each service inside each entry operation, from Jaeger traces.
+
+    {service: {operation: {"traces": n, "self_ms_p95": {service: ms}}}}. A service
+    missing from a trace counts as 0 ms there, the same way get_traces averages.
+    Jaeger keeps traces only for a while, so this works for recent windows only.
+    """
+    from tools import traces as tr  # tools.traces imports this module
+
+    out: dict[str, dict] = {}
+    for service in services:
+        try:
+            raw = tr._fetch(service, start_ns, end_ns)
+        except httpx.HTTPError as e:
+            log.warning("self-time baseline skipped for %s: %s", service, e)
+            continue
+        sample = tr.Sample()
+        tr._collect(raw, service, start_ns, end_ns, sample)
+        per_op: dict[str, list[dict[str, float]]] = defaultdict(list)
+        for spans in sample.traces.values():
+            entry = tr.entry_span(spans, service)
+            if entry:
+                per_op[entry.name].append(tr.time_by_service(spans, entry))
+        ops = {}
+        for op, rows in sorted(per_op.items()):
+            if len(rows) < SELF_TIME_MIN_TRACES:
+                continue
+            names = sorted({name for row in rows for name in row})
+            ops[op] = {"traces": len(rows), "self_ms_p95": {
+                name: round(p95([row.get(name, 0.0) for row in rows]), 1) for name in names
+            }}
+        if ops:
+            out[service] = ops
+    return out
+
+
 def capture_baseline(
     window_minutes: int = 20, force: bool = False, at: datetime | None = None
 ) -> dict:
@@ -85,11 +132,19 @@ def capture_baseline(
             row.setdefault("error_pct", 0.0)  # no error series means zero errors
             row.setdefault("error_pct_max", 0.0)
 
+    end = at or datetime.now(UTC)
+    end_ns = int(end.timestamp()) * 10**9
+    traced = [name for name, row in services.items() if "req_per_s" in row]
+    self_time = capture_self_time(traced, end_ns - window_minutes * 60 * 10**9, end_ns)
+    if traced and not self_time:
+        log.warning("no traces in Jaeger for this window: self-time baseline not recorded")
+
     return {
-        "captured_at": (at or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "captured_at": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "window_minutes": window_minutes,
         "warnings": problems,
         "services": dict(sorted(services.items())),
+        "self_time": self_time,
     }
 
 

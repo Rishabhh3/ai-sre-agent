@@ -61,6 +61,7 @@ def prom(monkeypatch):
     monkeypatch.setattr(mt, "_now", lambda: END + 25)
     monkeypatch.setattr(sh, "shop_services", lambda: ["cart", "checkout", "email", "recommendation"])
     monkeypatch.setattr(mt, "load_baseline", lambda: BASELINE)
+    monkeypatch.setattr(mt, "container_cpu_limit", lambda name: data.get("cpu_limit"))
     data["queries"] = queries
     return data
 
@@ -83,13 +84,36 @@ def test_flat_when_noise_only(prom):
 
 
 def test_onset_time(prom):
-    prom["cpu"] = [1.5] * 20 + [6.5] * 11  # jumps at point 20
+    prom["cpu"] = [1.5] * 20 + [40.0] * 11  # jumps at point 20
     m = mt.query_metrics("recommendation", "cpu")["metrics"]["cpu"]
     assert m["first_abnormal_at"] == iso(20)
     assert m["abnormal_for"] == "11 of 30 min"
-    assert m["verdict"] == "ABOVE NORMAL (4.3x baseline)"
+    assert m["verdict"] == "ABOVE NORMAL (26.7x baseline)"
+    assert m["now_in_words"] == "40% of one core (high)"
     assert m["baseline"] == 1.5 and m["normal_range"] == [1.09, 1.96]
-    assert m["min"] == 1.5 and m["max"] == 6.5
+    assert m["min"] == 1.5 and m["max"] == 40.0
+
+
+def test_low_cpu_at_twice_baseline_is_normal(prom):
+    # checkout's real numbers: 7.5% of a core vs a 3.65% baseline is 2x, but tiny
+    BASELINE["services"]["checkout"] = {"cpu_pct_avg": 3.65, "cpu_pct_min": 3.0, "cpu_pct_max": 4.51}
+    try:
+        prom["cpu"] = [3.6] * 15 + [7.5] * 16
+        m = mt.query_metrics("checkout", "cpu")["metrics"]["cpu"]
+    finally:
+        del BASELINE["services"]["checkout"]
+    assert m["now_in_words"] == "7.5% of one core (low)"
+    assert m["verdict"] == ("normal: 2.1x baseline, but only 7.5% of one core (low); "
+                            "CPU counts as high above 25% of one core")
+    assert "first_abnormal_at" not in m
+
+
+def test_cpu_floor_follows_the_container_limit(prom):
+    prom["cpu_limit"] = 0.2  # 0.2 cores: high means above 10% of one core
+    prom["cpu"] = [1.5] * 20 + [12.0] * 11
+    m = mt.query_metrics("recommendation", "cpu")["metrics"]["cpu"]
+    assert m["now_in_words"] == "12% of one core, 60% of its 0.2-core limit (high)"
+    assert m["verdict"] == "ABOVE NORMAL (8.0x baseline)"
 
 
 def test_data_gap(prom):
