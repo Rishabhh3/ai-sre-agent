@@ -3,7 +3,6 @@
 The agent only picks a service, a metric name and a window. Every PromQL query
 is built here, and only a summary comes back (never raw series).
 """
-import difflib
 import math
 import time
 from datetime import UTC, datetime
@@ -12,7 +11,7 @@ from typing import Literal, get_args
 
 from tools.baseline import SERVER, load_baseline
 from tools.prometheus import range_query
-from tools.service_health import CPU_MIN_GAP, CPU_RATIO, MEM_MARGIN, shop_services
+from tools.service_health import CPU_MIN_GAP, CPU_RATIO, MEM_MARGIN, resolve_service
 
 Metric = Literal["latency_p95", "error_rate", "request_rate", "cpu", "memory"]
 METRICS: tuple[str, ...] = get_args(Metric)
@@ -194,18 +193,15 @@ def _summarise(metric, points, expected, step, minutes, base, req_at) -> dict:
     return out
 
 
-def _unknown_service(service: str, valid: list[str]) -> dict:
-    close = difflib.get_close_matches(service, valid, n=1)
-    hint = f" Did you mean '{close[0]}'?" if close else ""
-    return {"error": f"Unknown service '{service}'.{hint} Valid services: {', '.join(valid)}"}
-
-
 def query_metrics(service: str, metric: str | None = None, minutes: int = 30) -> dict:
-    """Summarise one metric (or all five) for one service over the last `minutes`."""
-    service = service.strip().lower()
-    valid = shop_services()
-    if service not in valid:
-        return _unknown_service(service, valid)
+    """Summarise one metric (or all five) for one service over the last `minutes`.
+
+    A blank `metric` ("" or spaces) means all five, the same as None.
+    """
+    service, problem = resolve_service(service)
+    if problem:
+        return problem
+    metric = (metric or "").strip() or None
     if metric is not None and metric not in METRICS:
         return {"error": f"Unknown metric '{metric}'. Valid metrics: {', '.join(METRICS)}"}
 

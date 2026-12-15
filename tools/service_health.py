@@ -3,6 +3,7 @@
 Only services that look unusual get details; the rest are listed by name.
 Every number shown sits next to the service's own baseline value.
 """
+import difflib
 import json
 import re
 import subprocess
@@ -126,6 +127,19 @@ def shop_services() -> list[str]:
     """Names of the shop's containers (the flag system is hidden)."""
     ps = _docker("ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}")
     return sorted(c["Names"] for c in ps if c["Names"] not in HIDDEN)
+
+
+def resolve_service(service: str | None) -> tuple[str, dict | None]:
+    """Normalise a service name from the agent: (name, None), or ("", error listing valid names)."""
+    service = (service or "").strip().lower()
+    valid = shop_services()
+    if not service:
+        return "", {"error": f"service is required. Valid services: {', '.join(valid)}"}
+    if service not in valid:
+        close = difflib.get_close_matches(service, valid, n=1)
+        hint = f" Did you mean '{close[0]}'?" if close else ""
+        return "", {"error": f"Unknown service '{service}'.{hint} Valid services: {', '.join(valid)}"}
+    return service, None
 
 
 def get_service_health(window_minutes: int = 15) -> dict:

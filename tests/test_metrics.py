@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from tools import metrics as mt
+from tools import service_health as sh
 
 END = int(datetime(2026, 12, 15, 9, 0, tzinfo=UTC).timestamp())
 START = END - 30 * 60
@@ -58,7 +59,7 @@ def prom(monkeypatch):
 
     monkeypatch.setattr(mt, "range_query", fake_range)
     monkeypatch.setattr(mt, "_now", lambda: END + 25)
-    monkeypatch.setattr(mt, "shop_services", lambda: ["cart", "checkout", "email", "recommendation"])
+    monkeypatch.setattr(sh, "shop_services", lambda: ["cart", "checkout", "email", "recommendation"])
     monkeypatch.setattr(mt, "load_baseline", lambda: BASELINE)
     data["queries"] = queries
     return data
@@ -183,3 +184,51 @@ def test_no_baseline_file(prom, monkeypatch):
     result = mt.query_metrics("recommendation", "cpu")
     assert result["baseline"].startswith("none: no baseline file")
     assert result["metrics"]["cpu"]["verdict"] == "not judged: no baseline for this metric"
+
+
+@pytest.mark.parametrize("blank", [None, "", "   "])
+def test_blank_metric_means_all_five(prom, blank):
+    result = mt.query_metrics("recommendation", blank)
+    assert list(result["metrics"]) == list(mt.METRICS)
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_service_is_a_clear_error(prom, blank):
+    result = mt.query_metrics(blank)
+    assert result == {"error": "service is required. Valid services: cart, checkout, email, recommendation"}
+    assert prom["queries"] == []
+
+
+def _call_tool(arguments: dict) -> dict:
+    """Call the real MCP tool in-process, so schema validation runs too."""
+    import asyncio
+    import json
+
+    from tools.server import mcp
+
+    result = asyncio.run(mcp.call_tool("query_metrics", arguments))
+    assert not result.is_error, result.content[0].text
+    return json.loads(result.content[0].text)
+
+
+def test_mcp_schema_keeps_metric_and_minutes_optional():
+    import asyncio
+
+    from tools.server import mcp
+
+    tool = next(t for t in asyncio.run(mcp.list_tools()) if t.name == "query_metrics")
+    schema = tool.input_schema
+    assert schema["required"] == ["service"]
+    assert schema["properties"]["metric"]["default"] is None
+    assert {"enum": list(mt.METRICS), "type": "string"} in schema["properties"]["metric"]["anyOf"]
+
+
+@pytest.mark.parametrize("arguments", [
+    {"service": "recommendation", "metric": ""},
+    {"service": "recommendation", "metric": "  "},
+    {"service": "recommendation", "metric": None, "minutes": ""},
+])
+def test_mcp_tool_accepts_blank_optional_arguments(prom, arguments):
+    result = _call_tool(arguments)
+    assert list(result["metrics"]) == list(mt.METRICS)
+    assert result["window"].endswith("(30 min, a point every 1 min)")

@@ -2,24 +2,49 @@
 import json
 import logging
 import sys
+from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
+from pydantic import BeforeValidator
 
 from tools.changelog import get_recent_changes as _get_recent_changes
 from tools.metrics import Metric
 from tools.metrics import query_metrics as _query_metrics
-from tools.scrub import scrub
+from tools.scrub import redact_flag_names, scrub
 from tools.service_health import get_service_health as _get_service_health
+from tools.traces import get_traces as _get_traces
 
 # Logs must go to stderr. stdout is reserved for MCP messages.
 logging.basicConfig(stream=sys.stderr, level=logging.INFO)
+log = logging.getLogger(__name__)
 
 mcp = MCPServer("ai-sre-tools")
 
 
+def _blank_to_none(value: Any) -> Any:
+    """LLMs and forms often send "" for an argument they mean to leave out."""
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+# Optional in the schema (not required, default null) and "" / "  " count as left out.
+# The check runs before type validation, so an enum like Metric still shows its choices.
+Blank = BeforeValidator(_blank_to_none)
+OptionalMetric = Annotated[Metric | None, Blank]
+OptionalMinutes = Annotated[int | None, Blank]
+OptionalInt = Annotated[int | None, Blank]
+OptionalTraceKind = Annotated[Literal["errors", "slow"] | None, Blank]
+
+
 def _out(result) -> str:
-    """Scrub, then turn into compact text for the LLM."""
-    return json.dumps(scrub(result), default=str, indent=1)
+    """Scrub, then turn into compact text for the LLM.
+
+    Final guard: if a flag name survived scrub(), redact it here and warn on stderr
+    (never seen by the agent), so the leak gets fixed at its source.
+    """
+    text, leaked = redact_flag_names(json.dumps(scrub(result), default=str, indent=1, ensure_ascii=False))
+    if leaked:
+        log.warning("anti-cheat guard redacted flag name(s) that got past scrub(): %s", leaked)
+    return text
 
 
 @mcp.tool()
@@ -41,7 +66,9 @@ def get_recent_changes(since_minutes: int = 120) -> str:
 
 
 @mcp.tool()
-def query_metrics(service: str, metric: Metric | None = None, minutes: int = 30) -> str:
+def query_metrics(
+    service: str, metric: OptionalMetric = None, minutes: OptionalMinutes = 30
+) -> str:
     """Check ONE service's numbers over the last `minutes` (default 30), each judged
     against that service's healthy baseline. Use it to confirm a symptom or find
     when it started, e.g. after get_service_health points at a service.
@@ -52,7 +79,31 @@ def query_metrics(service: str, metric: Metric | None = None, minutes: int = 30)
     (normal, ABOVE NORMAL or BELOW NORMAL with a ratio), when it first went
     abnormal (UTC) and any data gaps. Latency and errors are not judged for
     services under 0.1 req/s: too few requests to mean anything."""
-    return _out(_query_metrics(service, metric, minutes))
+    return _out(_query_metrics(service, metric, 30 if minutes is None else minutes))
+
+
+@mcp.tool()
+def get_traces(
+    service: str,
+    kind: OptionalTraceKind = "errors",
+    minutes: OptionalInt = 15,
+    limit: OptionalInt = 20,
+) -> str:
+    """Look inside requests involving ONE service, from distributed traces
+    (last `minutes`, default 15).
+    kind="errors" (default): failed requests grouped by where the error started
+    (the deepest failing service + operation), each with the typical call path
+    (e.g. frontend → checkout → payment), an example error message and the first and
+    last error time (UTC). error_rate_in_recent_sample is the share of the most recent
+    traces that failed; failed_traces_examined says whether `limit` cut the list short.
+    kind="slow": the slowest requests through the service grouped by operation, with
+    average duration vs the healthy baseline and how the time splits across services.
+    Use it after get_service_health or query_metrics points at a service, to see
+    WHERE requests fail or spend their time. Known background traffic is excluded."""
+    return _out(_get_traces(
+        service, kind or "errors",
+        15 if minutes is None else minutes, 20 if limit is None else limit,
+    ))
 
 
 if __name__ == "__main__":
