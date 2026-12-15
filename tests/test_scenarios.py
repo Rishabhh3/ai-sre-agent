@@ -76,3 +76,11 @@ def test_run_record_lookup(tmp_path, monkeypatch):
     monkeypatch.setattr(week2, "RUN_LOG", log)
     assert week2.run_record_for("b") == {"thread_id": "b", "tokens": 2}
     assert week2.run_record_for("zzz") == {}
+
+
+def test_model_label_deepseek(monkeypatch):
+    from scenarios import week2
+
+    monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
+    monkeypatch.delenv("AGENT_THINKING", raising=False)
+    assert week2.model_label() == "deepseek-v4-pro-think-on"

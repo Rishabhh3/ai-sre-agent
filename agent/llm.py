@@ -3,6 +3,7 @@
 AGENT_MODEL picks the provider and model, as init_chat_model understands it:
   groq:openai/gpt-oss-120b (default; the "groq:" prefix is optional)
   ollama:qwen3:8b          (local; AGENT_NUM_CTX, AGENT_THINKING, AGENT_NUM_PREDICT)
+  deepseek:deepseek-v4-pro (paid API; AGENT_THINKING, AGENT_REASONING_EFFORT low/high/max)
 """
 import asyncio
 import json
@@ -13,20 +14,22 @@ from typing import Any
 
 import groq
 import httpx
+import openai
 from langchain_core.messages import AIMessage, BaseMessage
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
-PROVIDERS = ("groq", "ollama")
+PROVIDERS = ("groq", "ollama", "deepseek")
 MAX_429_RETRIES = 6
 MAX_WAIT_S = 90.0
 DEFAULT_NUM_CTX = 16384     # Ollama's own default (2048-4096) would silently cut the history
 DEFAULT_NUM_PREDICT = 8192  # caps one reply (thinking included) so a loop cannot run forever
 
-# Groq takes reasoning_effort only for some models, each with its own values.
+# reasoning_effort is taken only by some models, each with its own values.
 # (model name prefix, allowed values, default)
 REASONING = [
     ("openai/gpt-oss", {"low", "medium", "high"}, "medium"),
     ("qwen/qwen3", {"none", "default"}, "default"),
+    ("deepseek", {"low", "high", "max"}, "high"),
 ]
 # Models that support json_schema structured output on Groq (no tool call needed).
 JSON_SCHEMA_MODELS = ("openai/gpt-oss",)
@@ -81,6 +84,10 @@ def model_options() -> dict:
     if provider() == "ollama":
         return {"thinking": thinking_on(), "num_ctx": num_ctx(),
                 "num_predict": _env_int("AGENT_NUM_PREDICT", DEFAULT_NUM_PREDICT)}
+    if provider() == "deepseek":
+        thinking = thinking_on()
+        effort = reasoning_effort(model_name(), os.getenv("AGENT_REASONING_EFFORT") or None)
+        return {"thinking": thinking} | ({"reasoning_effort": effort} if thinking else {})
     effort = reasoning_effort(model_name(), os.getenv("AGENT_REASONING_EFFORT") or None)
     return {"reasoning_effort": effort} if effort else {}
 
@@ -99,6 +106,8 @@ def structured_method(model: str | None = None) -> str:
     """json_schema where the provider enforces the schema itself (no tool call needed)."""
     if provider() == "ollama":
         return "json_schema"  # Ollama's `format` = the JSON schema
+    if provider() == "deepseek":
+        return "function_calling"  # DeepSeek has no json_schema response format
     model = model or model_name()
     return "json_schema" if model.startswith(JSON_SCHEMA_MODELS) else "function_calling"
 
@@ -112,6 +121,11 @@ def make_model():
     from langchain.chat_models import init_chat_model
 
     prov, name = _provider_and_name()
+    if prov == "deepseek":
+        opts = model_options()
+        extra = ({"reasoning_effort": opts["reasoning_effort"]} if opts["thinking"]
+                 else {"extra_body": {"thinking": {"type": "disabled"}}})
+        return deepseek_model()(model=name, temperature=0, max_retries=0, **extra)
     if prov == "ollama":
         opts = model_options()
         return init_chat_model(f"ollama:{name}", temperature=0, num_ctx=opts["num_ctx"],
@@ -119,6 +133,31 @@ def make_model():
     effort = reasoning_effort(name, os.getenv("AGENT_REASONING_EFFORT") or None)
     extra = {"reasoning_effort": effort} if effort else {}
     return init_chat_model(f"groq:{name}", temperature=0, max_retries=0, **extra)
+
+
+def deepseek_model():
+    """ChatDeepSeek that sends each assistant message's reasoning_content back.
+
+    DeepSeek's thinking mode with tools requires it in every later request ("the
+    reasoning_content must be fully passed back ... or the API will return a 400 error");
+    langchain-deepseek keeps it on the message but does not send it."""
+    from langchain_deepseek import ChatDeepSeek
+
+    class ChatDeepSeekWithReasoning(ChatDeepSeek):
+        def _get_request_payload(self, input_, *, stop=None, **kwargs) -> dict:
+            payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+            return with_reasoning(payload, self._convert_input(input_).to_messages())
+
+    return ChatDeepSeekWithReasoning
+
+
+def with_reasoning(payload: dict, messages: list[BaseMessage]) -> dict:
+    """Copy reasoning_content from AI messages onto the payload's assistant messages, in order."""
+    ais = [m for m in messages if isinstance(m, AIMessage)]
+    outs = [m for m in payload.get("messages", []) if m.get("role") == "assistant"]
+    for lc, out in zip(ais, outs, strict=False):
+        out["reasoning_content"] = lc.additional_kwargs.get("reasoning_content") or ""
+    return payload
 
 
 def _ollama_errors() -> tuple[type[Exception], ...]:
@@ -130,20 +169,21 @@ def _ollama_errors() -> tuple[type[Exception], ...]:
 
 
 # Errors from any provider that end one LLM call (not the run): API, connection, server.
-API_ERRORS: tuple[type[Exception], ...] = (groq.APIError, httpx.HTTPError, ConnectionError,
-                                           *_ollama_errors())
+API_ERRORS: tuple[type[Exception], ...] = (groq.APIError, openai.APIError, httpx.HTTPError,
+                                           ConnectionError, *_ollama_errors())
+RATE_LIMITS = (groq.RateLimitError, openai.RateLimitError)
 
 
 class DailyLimitError(Exception):
     """Groq's per-day quota (tokens or requests) is used up: waiting minutes will not help."""
 
 
-def is_daily_limit(error: groq.RateLimitError) -> bool:
+def is_daily_limit(error: Exception) -> bool:
     text = str(error)
     return "per day" in text or "(TPD)" in text or "(RPD)" in text
 
 
-def retry_after(error: groq.RateLimitError) -> float:
+def retry_after(error: Exception) -> float:
     """Seconds Groq asks us to wait ('Please try again in 6.19s' or 'in 1m2.5s')."""
     match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", str(error))
     if match:
@@ -164,7 +204,7 @@ async def call_llm(make_call: Callable[[], Awaitable[Any]], on_retry: Callable[[
     for attempt in range(max_retries + 1):
         try:
             return await make_call()
-        except groq.RateLimitError as e:
+        except RATE_LIMITS as e:
             if is_daily_limit(e):
                 raise DailyLimitError(" ".join(str(e).split())[:300]) from e
             if attempt == max_retries:
@@ -263,7 +303,7 @@ def is_tool_use_failure(error: Exception) -> bool:
 
 def is_bad_request(error: Exception) -> bool:
     """A rejected reply worth correcting (not a network or server failure)."""
-    if isinstance(error, groq.BadRequestError):
+    if isinstance(error, groq.BadRequestError | openai.BadRequestError):
         return True
     return isinstance(error, _ollama_errors()) and is_tool_use_failure(error)
 

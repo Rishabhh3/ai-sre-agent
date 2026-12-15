@@ -96,7 +96,7 @@ def run_agent(alert: str, out_path: Path, thread_id: str) -> tuple[int, float]:
 def model_label() -> str:
     """e.g. 'qwen3-8b-think-on' or 'gpt-oss-120b'."""
     name = model_id().split(":", 1)[1].split("/")[-1].replace(":", "-")
-    if provider() == "ollama":
+    if provider() in ("ollama", "deepseek"):
         name += "-think-" + ("on" if model_options()["thinking"] else "off")
     return name
 

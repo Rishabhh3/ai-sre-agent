@@ -145,3 +145,60 @@ def test_near_context_limit():
     assert L.near_context_limit(msg, 16384)
     assert not L.near_context_limit(msg, 32768)
     assert not L.near_context_limit(msg, None)
+
+
+def test_deepseek_model(monkeypatch):
+    monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
+    monkeypatch.delenv("AGENT_THINKING", raising=False)
+    monkeypatch.delenv("AGENT_REASONING_EFFORT", raising=False)
+    assert (L.provider(), L.model_name(), L.structured_method()) == (
+        "deepseek", "deepseek-v4-pro", "function_calling")  # no json_schema on DeepSeek
+    model = L.make_model()
+    assert type(model).__name__ == "ChatDeepSeekWithReasoning"
+    assert (model.model_name, model.reasoning_effort, model.max_retries) == ("deepseek-v4-pro", "high", 0)
+    assert L.model_options() == {"thinking": True, "reasoning_effort": "high"}
+
+    monkeypatch.setenv("AGENT_THINKING", "off")
+    model = L.make_model()
+    assert model.extra_body == {"thinking": {"type": "disabled"}}
+    assert L.model_options() == {"thinking": False}
+
+
+def test_deepseek_gets_its_reasoning_back():
+    """DeepSeek's thinking mode with tools: every assistant message carries reasoning_content."""
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    msgs = [HumanMessage("alert"),
+            AIMessage(content="", additional_kwargs={"reasoning_content": "check svc-a"},
+                      tool_calls=[{"name": "get_traces", "args": {"service": "svc-a"}, "id": "c1"}]),
+            ToolMessage("ok", tool_call_id="c1"),
+            AIMessage(content="done")]
+    payload = {"messages": [{"role": "user"}, {"role": "assistant"}, {"role": "tool"},
+                            {"role": "assistant"}]}
+    out = L.with_reasoning(payload, msgs)["messages"]
+    assert [m.get("reasoning_content") for m in out] == [None, "check svc-a", None, ""]
+
+
+def test_openai_style_errors_are_handled():
+    import httpx
+    import openai
+
+    request = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+    busy = openai.RateLimitError("Too many concurrent requests", response=httpx.Response(
+        429, request=request, headers={"retry-after": "3"}), body=None)
+    assert isinstance(busy, L.API_ERRORS) and L.retry_after(busy) == 3.0
+    calls = iter([busy, "ok"])
+
+    async def call():
+        r = next(calls)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    async def sleep(s):
+        pass
+
+    assert asyncio.run(L.call_llm(call, lambda w: None, sleep)) == "ok"
+    bad = openai.BadRequestError("invalid tool call", response=httpx.Response(400, request=request), body=None)
+    assert L.is_bad_request(bad)
