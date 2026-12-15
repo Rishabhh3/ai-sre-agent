@@ -4,10 +4,12 @@ This is the operator's side. It knows about the flag system; the agent never
 sees anything from here except the change-log text, which must read like a
 normal change (record_change refuses text that mentions flags).
 """
+import json
 import subprocess
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 
@@ -36,6 +38,29 @@ def record_change(service: str, description: str, kind: str = "deploy",
     if FLAG_TEXT.search(description) or FLAG_TEXT.search(service):
         raise ValueError(f"change text must not mention the flag system: {description!r}")
     return changelog.record_change(service, kind, description, changed_by, hidden_ref)
+
+
+REMOVED_CHANGES = Path("results/week2/changes_removed.jsonl")
+
+
+def last_change_id() -> int:
+    with changelog._connect() as conn:
+        return conn.execute("SELECT COALESCE(MAX(id), 0) AS id FROM changes").fetchone()["id"]
+
+
+def remove_changes_after(last_id: int, keep: Path = REMOVED_CHANGES) -> list[int]:
+    """Delete the change-log rows a test made (its simulated change, the agent's actions on it),
+    so the next test does not see them as history. They are appended to `keep` first."""
+    with changelog._connect() as conn:
+        rows = conn.execute("SELECT * FROM changes WHERE id > %(id)s ORDER BY id",
+                            {"id": last_id}).fetchall()
+        if rows:
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            with keep.open("a") as f:
+                for r in rows:
+                    f.write(json.dumps({k: str(v) for k, v in r.items()}) + "\n")
+            conn.execute("DELETE FROM changes WHERE id > %(id)s", {"id": last_id})
+    return [r["id"] for r in rows]
 
 
 def wait_for(check: Callable[[], tuple[bool, str]], timeout_s: float, interval_s: float = 20,
