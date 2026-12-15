@@ -91,7 +91,8 @@ def test_balance_gate(monkeypatch):
 
     monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
     assert week2.balance_gate(lambda: 1.86) == (True, 1.86, "balance $1.86")
-    assert week2.balance_gate(lambda: 0.49) == (False, 0.49, "balance $0.49 is below $0.50: stopping")
+    assert week2.balance_gate(lambda: 0.05) == (True, 0.05, "balance $0.05")   # spend it all
+    assert week2.balance_gate(lambda: 0.0) == (False, 0.0, "balance $0.00: credit used up, stopping")
     assert week2.balance_gate(lambda: None)[0] is False      # unknown balance: do not spend
     monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
     assert week2.balance_gate(lambda: 0.0)[0] is True         # free provider: no gate

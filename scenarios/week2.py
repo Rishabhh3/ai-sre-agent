@@ -34,7 +34,7 @@ from tools.metrics import query_metrics
 from tools.service_health import get_service_health
 
 RESULTS = Path("results/week2")
-MIN_BALANCE_USD = 0.50  # a paid model's credit: no test starts below this
+MIN_BALANCE_USD = 0.0  # a paid model's credit: no test starts once it is used up
 
 
 def _unusual(service: str) -> tuple[bool, str]:
@@ -154,8 +154,8 @@ def balance_gate(balance=deepseek_balance) -> tuple[bool, float | None, str]:
     usd = balance()
     if usd is None:
         return False, None, "could not read the DeepSeek balance: not starting"
-    if usd < MIN_BALANCE_USD:
-        return False, usd, f"balance ${usd:.2f} is below ${MIN_BALANCE_USD:.2f}: stopping"
+    if usd <= MIN_BALANCE_USD:
+        return False, usd, f"balance ${usd:.2f}: credit used up, stopping"
     return True, usd, f"balance ${usd:.2f}"
 
 
@@ -205,8 +205,8 @@ def run_test(number: int, force: bool = False) -> dict:
         summary["balance_after_usd"] = after
         summary["cost_usd"] = round(before - after, 4) if after is not None else None
         print(f"balance after test {number}: ${after} (this test: ${summary['cost_usd']})")
-        if after is not None and after < MIN_BALANCE_USD:
-            print(f"STOP: balance ${after:.2f} is below ${MIN_BALANCE_USD:.2f}; run no more tests")
+        if after is not None and after <= MIN_BALANCE_USD:
+            print(f"STOP: balance ${after:.2f}: credit used up; run no more tests")
     summary["shop_during_run"] = shop_during(seconds / 60)
     summary["cleanup"] = cleanup(s)
     summary["result"] = "agent ran"
