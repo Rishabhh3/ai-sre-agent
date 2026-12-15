@@ -44,7 +44,8 @@ def test_unfair_when_symptom_never_shows(monkeypatch, tmp_path):
     monkeypatch.setattr(week2, "preflight", lambda: {"x": (True, "ok")})
     monkeypatch.setattr(week2, "set_flag", lambda *a: "off")
     monkeypatch.setattr(week2, "record_change", lambda *a, **k: 9)
-    monkeypatch.setattr(week2, "wait_for_symptom", lambda check, timeout: (False, "normal", 300.0))
+    monkeypatch.setattr(week2, "wait_for_lasting_symptom",
+                        lambda check, timeout, settle: (False, "normal", 300.0))
     monkeypatch.setattr(week2, "cleanup", lambda s: {"healthy_after": True})
     monkeypatch.setattr(week2, "run_agent", lambda *a: pytest.fail("agent must not run"))
     summary = week2.run_test(3)
@@ -109,3 +110,60 @@ def test_deepseek_balance_reads_usd(monkeypatch):
     assert helpers.deepseek_balance(lambda *a, **k: httpx.Response(401, request=request)) is None
     monkeypatch.delenv("DEEPSEEK_API_KEY")
     assert helpers.deepseek_balance(lambda *a, **k: None) is None
+
+
+def test_symptom_must_last_before_the_agent_starts():
+    quiet = lambda m: None
+    # visible, then still visible after the settle time: go
+    answers = iter([(True, "a"), (True, "b")])
+    slept = []
+    ok, detail, _ = helpers.wait_for_lasting_symptom(lambda: next(answers), 600, 150,
+                                                     sleep=slept.append, log=quiet)
+    assert (ok, detail, slept) == (True, "b", [150])
+    # a blip that goes away: keep waiting for one that lasts
+    answers = iter([(True, "blip"), (False, "gone"), (True, "again"), (True, "stays")])
+    slept = []
+    ok, detail, _ = helpers.wait_for_lasting_symptom(lambda: next(answers), 600, 150,
+                                                     sleep=slept.append, log=quiet)
+    assert (ok, detail) == (True, "stays") and slept == [150, 150]
+
+
+def test_monitoring_stack_does_not_count_as_shop_health(monkeypatch):
+    unusual = [{"service": "jaeger", "reasons": ["memory high"]}]
+    monkeypatch.setattr(helpers, "get_service_health", lambda: {"unusual": unusual, "summary": ""})
+    ok, detail = helpers.healthy_now()
+    assert ok and "not counted: jaeger" in detail
+    unusual.append({"service": "svc-a", "reasons": ["restarted"]})
+    ok, detail = helpers.healthy_now()
+    assert not ok and "svc-a" in detail
+
+
+def _run(cause, service, action="none", done=None, recovered=None):
+    return {"finding": {"likely_cause": cause, "service": service},
+            "proposed_action": {"action": action},
+            "action_result": None if done is None else {"done": done},
+            "verification": None if recovered is None else {"recovered": recovered}}
+
+
+def test_grade():
+    healthy, faulty = week2.SCENARIOS[1], week2.SCENARIOS[4]
+    assert week2.grade(healthy, _run("NO PROBLEM FOUND", "none"))["passed"]
+    assert week2.grade(healthy, _run("INCONCLUSIVE", "none"))["passed"]
+    assert not week2.grade(healthy, _run("x broke", "payment", "restart_service"))["passed"]
+    right = _run("payment fails", "payment", "rollback_change", True, True)
+    assert week2.grade(faulty, right)["passed"]
+    g = week2.grade(faulty, _run("payment fails", "payment", "rollback_change", True, False))
+    assert not g["passed"] and g["checks"]["recovered"] is False
+    assert not week2.grade(faulty, _run("NO PROBLEM FOUND", "none"))["passed"]
+
+
+def test_cleanup_restarts_only_if_the_fault_was_still_on(monkeypatch):
+    restarted = []
+    monkeypatch.setattr(week2.subprocess, "run", lambda argv, **k: restarted.append(argv[-1]))
+    monkeypatch.setattr(week2, "wait_for_healthy", lambda *a, **k: (True, "ok", 0))
+    monkeypatch.setattr(week2, "set_flag", lambda *a: "off")
+    s = week2.SCENARIOS[2]
+    monkeypatch.setattr(week2.flags, "current_variant", lambda name: "off")  # agent rolled back
+    assert "restarted" not in week2.cleanup(s) and restarted == []
+    monkeypatch.setattr(week2.flags, "current_variant", lambda name: "on")
+    assert week2.cleanup(s)["restarted"] == s.restart_after

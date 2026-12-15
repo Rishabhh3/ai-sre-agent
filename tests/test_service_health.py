@@ -155,8 +155,14 @@ def test_compare_rules():
     tiny = {"cpu_pct_avg": 0.2, "cpu_pct_max": 0.3, "mem_pct_max": 50.0}
     assert sh._compare({"cpu_pct_of_core": 0.6, "mem_pct_of_limit": 40.0}, tiny) == []
     # memory clearly above its own max is flagged, even if far from the limit
-    assert sh._compare({"cpu_pct_of_core": 0.2, "mem_pct_of_limit": 60.0}, tiny) == [
-        "memory 60.0% of limit vs baseline max 50.0%"
+    assert sh._compare({"cpu_pct_of_core": 0.2, "mem_pct_of_limit": 65.0}, tiny) == [
+        "memory 65.0% of limit vs baseline max 50.0%"
+    ]
+    # drift: 10 points over a 50% max is within the 25% relative margin
+    assert sh._compare({"cpu_pct_of_core": 0.2, "mem_pct_of_limit": 60.0}, tiny) == []
+    # small baselines still use the 5-point floor
+    assert sh._compare({"cpu_pct_of_core": 0.2, "mem_pct_of_limit": 15.5}, {"mem_pct_max": 10.0}) == [
+        "memory 15.5% of limit vs baseline max 10.0%"
     ]
     # no baseline: no judgement
     assert sh._compare({"cpu_pct_of_core": 50.0, "mem_pct_of_limit": 90.0}, None) == []

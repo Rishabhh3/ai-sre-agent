@@ -23,6 +23,14 @@ How to work:
   cannot confirm an alert: its latency or error numbers say nothing about users.
 - A recent change on its own is NOT evidence. It matters only if its time fits when the
   symptom started.
+- An alert can fire early, or name the place where a problem will show up later. If one
+  service is far outside its normal range (several times its baseline, restarts, crashes,
+  memory climbing toward its limit) and that started shortly after a recent change to the
+  SAME service, that is a real problem even if the alert's own symptom is still small or
+  absent: report that service as the root cause. A few points of memory above a baseline
+  max is drift, not such a problem.
+- Answer NO PROBLEM FOUND only if the alert's symptom is absent AND no service has a large
+  abnormality that started after a recent change to it.
 - Never repeat a call with the same arguments: the result is already above.
 - You can only look at the system. You cannot change anything.
 - Stop as soon as the evidence is clear. Fewer calls is better. You have at most {max_calls}
@@ -36,8 +44,8 @@ EVIDENCE:
 - <fact copied from a tool result>
 
 Confidence:
-- high: direct evidence in the blamed service (crash message, restarts, or errors starting there
-  in traces) and the timing fits
+- high: direct evidence in the blamed service (crash message, restarts, errors starting there
+  in traces, or a large abnormality that started right after a change to it) and the timing fits
 - medium: indirect evidence only
 - low: a guess, so answer INCONCLUSIVE instead"""
 

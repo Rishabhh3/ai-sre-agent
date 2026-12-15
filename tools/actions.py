@@ -94,6 +94,7 @@ def restart_service(service: str | None) -> dict:
 
 
 def rollback_change(change_id) -> dict:
+    """Undo a recorded change. A deploy's rollback also replaces the service's containers."""
     try:
         change_id = int(str(change_id).strip())
     except (TypeError, ValueError):
@@ -116,7 +117,15 @@ def rollback_change(change_id) -> dict:
                                           f"rolled back change {change_id}: {row['description']}",
                                           ACTOR)
     log.info("rollback_change %s done (recorded as change %s)", change_id, rollback_id)
-    return base | {"result": "rolled back", "at": at, "recorded_as_change": rollback_id}
+    done = base | {"result": "rolled back", "at": at, "recorded_as_change": rollback_id}
+    if row["kind"] == "deploy" and row["service"] not in HIDDEN:
+        # Rolling back a deploy puts the previous version on fresh containers, so state the
+        # bad version built up in memory goes with it.
+        out = _docker(["restart", row["service"]], timeout=RESTART_TIMEOUT_S)
+        done["containers_replaced"] = out.returncode == 0
+        if out.returncode != 0:
+            log.error("rollback of change %s: restart failed: %s", change_id, out.stderr.strip())
+    return done
 
 
 # ---------- scale_service ----------

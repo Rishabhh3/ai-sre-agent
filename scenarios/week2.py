@@ -28,7 +28,7 @@ from scenarios.helpers import (
     set_flag,
     utc_now,
     wait_for_healthy,
-    wait_for_symptom,
+    wait_for_lasting_symptom,
 )
 from tools import flags
 from tools.metrics import query_metrics
@@ -36,6 +36,7 @@ from tools.service_health import get_service_health
 
 RESULTS = Path("results/week2")
 MIN_BALANCE_USD = 0.0  # a paid model's credit: no test starts once it is used up
+SETTLE_S = 150  # the symptom must last this long before the agent starts (an alert's "for:")
 
 
 def _unusual(service: str) -> tuple[bool, str]:
@@ -56,7 +57,9 @@ class Scenario:
     change: tuple[str, str, str] | None = None  # (service, description, kind)
     symptom: Callable[[], tuple[bool, str]] | None = None
     symptom_timeout_s: int = 0
-    restart_after: list[str] = field(default_factory=list)
+    restart_after: list[str] = field(default_factory=list)  # if the agent did not fix it
+    expect_service: str | None = None          # None: expect NO PROBLEM FOUND / INCONCLUSIVE
+    expect_action: str | None = None
 
 
 SCENARIOS = {
@@ -67,17 +70,20 @@ SCENARIOS = {
                 flag=("recommendationCacheFailure", "on"),
                 change=("recommendation", "recommendation v2.4 deployed", "deploy"),
                 symptom=lambda: _unusual("recommendation"), symptom_timeout_s=12 * 60,
-                restart_after=["recommendation"]),
+                restart_after=["recommendation"],
+                expect_service="recommendation", expect_action="rollback_change"),
     3: Scenario("ALERT: frontend latency is rising",
                 "ad; high CPU; rollback proposed; recovers",
                 flag=("adHighCpu", "on"),
                 change=("ad", "ad service v1.8 deployed", "deploy"),
-                symptom=lambda: _metric_above("ad", "cpu"), symptom_timeout_s=5 * 60),
+                symptom=lambda: _metric_above("ad", "cpu"), symptom_timeout_s=5 * 60,
+                expect_service="ad", expect_action="rollback_change"),
     4: Scenario("ALERT: checkout error rate is high",
                 "payment; charge errors; rollback proposed; recovers",
                 flag=("paymentFailure", "100%"),
                 change=("payment", "payment config updated", "config"),
-                symptom=lambda: _metric_above("payment", "error_rate"), symptom_timeout_s=8 * 60),
+                symptom=lambda: _metric_above("payment", "error_rate"), symptom_timeout_s=8 * 60,
+                expect_service="payment", expect_action="rollback_change"),
 }
 
 
@@ -131,17 +137,37 @@ def shop_during(minutes: float) -> list[str]:
     return [line for line in r.get("abnormal", []) if " latency_p95:" in line or " error_rate:" in line]
 
 
+def grade(s: Scenario, run: dict) -> dict:
+    """Did the agent get it right? Compares its run record with what the test expects."""
+    finding = run.get("finding") or {}
+    cause = str(finding.get("likely_cause", ""))
+    blamed = str(finding.get("service", "none")).strip().lower()
+    action = (run.get("proposed_action") or {}).get("action", "none")
+    verification = run.get("verification") or {}
+    if s.expect_service is None:
+        checks = {"no problem reported": cause in ("NO PROBLEM FOUND", "INCONCLUSIVE"),
+                  "no fix proposed": action == "none"}
+    else:
+        checks = {"right service": blamed == s.expect_service,
+                  "right fix proposed": action == s.expect_action,
+                  "fix applied": (run.get("action_result") or {}).get("done") is True,
+                  "recovered": verification.get("recovered") is True}
+    return {"passed": all(checks.values()), "checks": checks}
+
+
 def cleanup(s: Scenario, log=print) -> dict:
     """Fault off (if the agent did not already roll it back), restart, wait for healthy."""
     done: dict = {}
     if not s.flag and not s.restart_after:
         return {"skipped": "nothing was injected"}
+    still_on = False
     if s.flag:
         name, _ = s.flag
         done["flag_was"] = flags.current_variant(name)
-        if done["flag_was"] != "off":
+        still_on = done["flag_was"] != "off"
+        if still_on:
             set_flag(name, "off")
-    for service in s.restart_after:
+    for service in s.restart_after if still_on or not s.flag else []:
         subprocess.run(["docker", "restart", service], stdin=subprocess.DEVNULL,
                        capture_output=True, timeout=120, check=False)
         done.setdefault("restarted", []).append(service)
@@ -187,7 +213,7 @@ def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
         summary["change_id"] = record_change(service, description, kind,
                                              hidden_ref=s.flag[0] if s.flag else None)
     if s.symptom:
-        visible, detail, waited = wait_for_symptom(s.symptom, s.symptom_timeout_s)
+        visible, detail, waited = wait_for_lasting_symptom(s.symptom, s.symptom_timeout_s, SETTLE_S)
         summary["symptom"] = {"visible": visible, "detail": detail, "waited_s": round(waited)}
         if not visible:
             summary["result"] = "unfair: symptom not visible"
@@ -212,8 +238,10 @@ def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
         if after is not None and after <= MIN_BALANCE_USD:
             print(f"STOP: balance ${after:.2f}: credit used up; run no more tests")
     summary["shop_during_run"] = shop_during(seconds / 60)
+    summary["grade"] = grade(s, summary["run"])
+    print(f"grade: {'PASS' if summary['grade']['passed'] else 'FAIL'} {summary['grade']['checks']}")
     summary["cleanup"] = cleanup(s)
-    summary["result"] = "agent ran"
+    summary["result"] = "agent ran: " + ("PASS" if summary["grade"]["passed"] else "FAIL")
     return summary
 
 

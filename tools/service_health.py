@@ -22,7 +22,13 @@ CPU_RATIO = 1.5     # unusual: CPU over 1.5x its baseline average...
 CPU_FLOOR = 25.0    # ...AND above 25% of one core (a 2x jump from 3% to 7% is not a problem)...
 CPU_FLOOR_OF_LIMIT = 0.5  # ...or above 50% of the container's CPU limit, if it has one
 CPU_MIN_GAP = 2.0   # query_metrics: CPU only counts as BELOW normal if 2+ points under
-MEM_MARGIN = 5.0    # unusual: memory clearly (5 points) above its own baseline max
+MEM_MARGIN = 5.0    # unusual: memory clearly above its own baseline max: 5 points...
+MEM_MARGIN_REL = 0.25  # ...or 25% of that max, whichever is more (long-running services drift up)
+
+
+def mem_threshold(peak: float) -> float:
+    """Memory (% of limit) above which memory counts as unusual for a service with this max."""
+    return peak + max(MEM_MARGIN, MEM_MARGIN_REL * peak)
 
 
 def _docker(*args: str) -> list[dict]:
@@ -123,7 +129,7 @@ def _compare(row: dict, normal: dict | None, limit: float | None = None) -> list
             f"cpu {cpu_in_words(cpu, limit)} vs baseline avg {avg}% ({cpu / max(avg, 0.1):.1f}x)"
         )
     mem, peak = row["mem_pct_of_limit"], normal.get("mem_pct_max")
-    if peak is not None and mem > peak + MEM_MARGIN:
+    if peak is not None and mem > mem_threshold(peak):
         reasons.append(f"memory {mem}% of limit vs baseline max {peak}%")
     return reasons
 

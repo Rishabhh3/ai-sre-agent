@@ -14,12 +14,12 @@ from tools.prometheus import range_query, range_query_by
 from tools.service_health import (
     CPU_MIN_GAP,
     CPU_RATIO,
-    MEM_MARGIN,
     container_cpu_limit,
     cpu_floor,
     cpu_in_words,
     cpu_is_high,
     cpu_limit_cores,
+    mem_threshold,
     resolve_service,
     shop_services,
 )
@@ -31,6 +31,11 @@ SPAN_METRICS = ("latency_p95", "error_rate", "request_rate")
 
 RATIO = 1.5           # abnormal only beyond ~1.5x baseline...
 MIN_REQ_PER_S = 0.1   # ...and with enough traffic for span numbers to mean something
+# Error rates are judged on fewer requests: a low-traffic service whose calls all fail is a real
+# problem. They need this much traffic (about 6 requests in the 5-minute rate window)...
+MIN_ERR_REQ_PER_S = 0.02
+MIN_FAILED = 3        # ...and an ABOVE verdict needs at least 3 failed requests in that window
+RATE_WINDOW_S = 300   # the [5m] in the span-metric queries
 ERROR_MIN_GAP = 0.5   # error rate must also be 0.5 points above baseline
 TREND_CHANGE = 0.2    # rising/falling: 2nd half of window differs from 1st by >20%...
 TREND_FLOOR = {       # ...and by at least this much (ignores jitter on tiny numbers)
@@ -103,11 +108,16 @@ def _range(metric: str, base: dict) -> tuple[float | None, float | None, float |
     return typical, lo, hi
 
 
+def _min_req(metric: str) -> float:
+    """Traffic (req/s) below which a span metric is not judged."""
+    return MIN_ERR_REQ_PER_S if metric == "error_rate" else MIN_REQ_PER_S
+
+
 def _judge(metric: str, v: float, base: dict, req: float | None,
            cpu_limit: float | None = None) -> str | None:
     """'ABOVE', 'BELOW', 'LOW_TRAFFIC' or None (normal) for one point."""
     typical, lo, hi = _range(metric, base)
-    if metric in ("latency_p95", "error_rate") and (req is None or req <= MIN_REQ_PER_S):
+    if metric in ("latency_p95", "error_rate") and (req is None or req <= _min_req(metric)):
         return "LOW_TRAFFIC"
     if metric == "request_rate" and max(v, typical) <= MIN_REQ_PER_S:
         return "LOW_TRAFFIC"
@@ -118,9 +128,11 @@ def _judge(metric: str, v: float, base: dict, req: float | None,
             return "BELOW"
         return None
     if metric == "memory":  # same rule as get_service_health: clearly above its own max
-        return "ABOVE" if hi is not None and v > hi + MEM_MARGIN else None
+        return "ABOVE" if hi is not None and v > mem_threshold(hi) else None
     if metric == "error_rate":
-        return "ABOVE" if v > max(typical * RATIO, hi or 0) and v - typical >= ERROR_MIN_GAP else None
+        failed = v / 100 * (req or 0.0) * RATE_WINDOW_S
+        return ("ABOVE" if v > max(typical * RATIO, hi or 0) and v - typical >= ERROR_MIN_GAP
+                and failed >= MIN_FAILED else None)
     # latency, request rate: beyond 1.5x baseline AND outside the healthy range
     if v > typical * RATIO and (hi is None or v > hi):
         return "ABOVE"
@@ -134,7 +146,7 @@ def _verdict(kind: str | None, metric: str, v: float, base: dict, req: float | N
     typical, _, hi = _range(metric, base)
     if kind == "LOW_TRAFFIC":
         traffic = v if metric == "request_rate" else (req or 0.0)
-        return f"not judged: low traffic ({_r(traffic)} req/s, needs > {MIN_REQ_PER_S})"
+        return f"not judged: low traffic ({_r(traffic)} req/s, needs > {_min_req(metric)})"
     if kind is None and metric == "cpu" and typical and v > typical * CPU_RATIO:
         return (f"normal: {v / typical:.1f}x baseline, but only {cpu_in_words(_r(v), cpu_limit)}; "
                 f"CPU counts as high above {cpu_floor(cpu_limit):g}% of one core")
