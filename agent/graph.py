@@ -63,8 +63,10 @@ class Settings:
     conclude_keep_rounds: int = field(default_factory=lambda: _env_int("AGENT_CONCLUDE_KEEP_ROUNDS", 5))
     context_limit: int | None = None    # the local model's num_ctx, to flag silent cut-offs
     changes_minutes: int = 120
-    verify_interval_s: int = 30
-    verify_timeout_s: int = 300
+    # After a fix, span metrics still hold up to 5 minutes of the bad period (rate over [5m])
+    # and a restarted service needs a few minutes to warm up: give recovery 15 minutes.
+    verify_interval_s: int = field(default_factory=lambda: _env_int("AGENT_VERIFY_INTERVAL_S", 60))
+    verify_timeout_s: int = field(default_factory=lambda: _env_int("AGENT_VERIFY_TIMEOUT_S", 900))
     report_dir: Path = Path("reports")
     report_store: object = None         # has save(row) -> id; None = Markdown only
     sleep: Sleep = asyncio.sleep

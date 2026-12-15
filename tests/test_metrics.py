@@ -168,6 +168,17 @@ def test_low_traffic_service_not_flagged(prom):
     assert "first_abnormal_at" not in m
 
 
+def test_a_few_milliseconds_of_latency_is_not_abnormal(prom):
+    # 3.5 ms -> 9.8 ms is 2.8x, but nobody notices 6 ms
+    BASELINE["services"]["fastsvc"] = {"req_per_s": 0.4, "p95_ms": 3.5, "p95_ms_min": 2.0,
+                                       "p95_ms_max": 5.5}
+    try:
+        assert mt._judge("latency_p95", 9.8, BASELINE["services"]["fastsvc"], 0.4) is None
+        assert mt._judge("latency_p95", 14.0, BASELINE["services"]["fastsvc"], 0.4) == "ABOVE"
+    finally:
+        del BASELINE["services"]["fastsvc"]
+
+
 def test_low_traffic_errors_judged_when_enough_fail(prom):
     # ~15 requests per 5 minutes, all failing: a real problem even at low traffic
     prom["request_rate"] = [0.05] * N
