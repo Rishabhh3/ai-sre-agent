@@ -1,5 +1,6 @@
 """Change log: what changed in the system, and when."""
 import json
+import logging
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -8,6 +9,8 @@ import psycopg
 from psycopg.rows import dict_row
 
 DB_URL = os.getenv("DATABASE_URL", "postgresql://sre:sre@localhost:5433/sre")
+
+log = logging.getLogger(__name__)
 
 # The agent-facing query. It deliberately does NOT select hidden_ref.
 RECENT_SQL = """
@@ -63,8 +66,9 @@ def get_recent_changes(minutes: int = 120, service: str | None = None) -> dict:
 if __name__ == "__main__":
     # Record:  python -m tools.changelog add <service> <kind> "<description>" <who>
     # List:    python -m tools.changelog
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
     if len(sys.argv) == 6 and sys.argv[1] == "add":
         _, _, svc, kind, desc, who = sys.argv
-        print("Recorded change", record_change(svc, kind, desc, who))
+        log.info("Recorded change %s", record_change(svc, kind, desc, who))
     else:
-        print(json.dumps(get_recent_changes(), indent=2))
+        log.info("%s", json.dumps(get_recent_changes(), indent=2))

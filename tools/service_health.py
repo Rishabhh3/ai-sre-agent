@@ -17,7 +17,8 @@ NOISE = re.compile(r"JAVA_TOOL_OPTIONS|sun\.misc\.Unsafe|restricted method", re.
 def _docker(*args: str) -> list[dict]:
     out = subprocess.run(
         ["docker", *args, "--format", "{{json .}}"],
-        capture_output=True, text=True, check=True, timeout=30,
+        stdin=subprocess.DEVNULL,  # never inherit the MCP server's stdin
+        capture_output=True, text=True, check=True, timeout=10,
     ).stdout
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
@@ -25,7 +26,8 @@ def _docker(*args: str) -> list[dict]:
 def _container_logs(name: str, minutes: int) -> list[str]:
     out = subprocess.run(
         ["docker", "logs", "-t", "--since", f"{minutes}m", name],
-        check=False, capture_output=True, text=True, timeout=30,
+        stdin=subprocess.DEVNULL,  # never inherit the MCP server's stdin
+        check=False, capture_output=True, text=True, timeout=10,
     )
     # stdout and stderr come back separately; timestamps put them back in order
     return sorted((out.stdout + out.stderr).splitlines())

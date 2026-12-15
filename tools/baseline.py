@@ -1,5 +1,6 @@
 """Record what 'normal' looks like, so tools can compare against it."""
 import json
+import logging
 import math
 import sys
 from datetime import UTC, datetime
@@ -10,6 +11,8 @@ from tools.prometheus import instant_query
 
 BASELINE_FILE = Path("baseline/baseline.json")
 SERVER = 'span_kind="SPAN_KIND_SERVER", span_name!~".*(flagservice|flagd|grafana|jaeger).*"'
+
+log = logging.getLogger(__name__)
 
 
 def _one(query: str) -> float:
@@ -82,6 +85,7 @@ def load_baseline() -> dict:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
     result = capture_baseline(force="--force" in sys.argv)
     save_baseline(result)
-    print(f"Saved {len(result['services'])} services to {BASELINE_FILE}")
+    log.info("Saved %d services to %s", len(result["services"]), BASELINE_FILE)
