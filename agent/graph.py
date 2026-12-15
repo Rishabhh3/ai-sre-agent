@@ -24,6 +24,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agent import prompts, remediate
 from agent.llm import (
+    DailyLimitError,
     Sleep,
     call_llm,
     is_empty,
@@ -133,7 +134,7 @@ async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
         if is_tool_use_failure(e) and counters["invalid_tool_calls"] <= s.max_invalid_replies:
             return update | {"messages": [HumanMessage(prompts.INVALID_CALL.format(error=_short(e)))]}
         return update | {"stop_reason": f"API error: {_short(e)}"}
-    except groq.APIError as e:  # rate limit after all retries, connection, server errors
+    except (groq.APIError, DailyLimitError) as e:  # limits, connection, server errors
         return update | {"stop_reason": f"API error: {_short(e)}"}
 
     update["tokens"] = tokens + tokens_of(ai)
@@ -271,6 +272,10 @@ async def structured_call(llm, schema, messages, s: Settings, counters: dict,
     for attempt in range(1, s.conclude_retries + 2):
         try:
             out = await call_llm(lambda: structured.ainvoke(messages), on_retry, s.sleep)
+        except DailyLimitError as e:
+            counters["phase2_failures"] += 1
+            s.log(f"[{label} attempt {attempt} failed, daily limit: {_short(e, 200)}]")
+            break  # no point retrying today
         except groq.APIError as e:
             counters["phase2_failures"] += 1
             s.log(f"[{label} attempt {attempt} failed: {_short(e, 200)}]")
@@ -284,9 +289,34 @@ async def structured_call(llm, schema, messages, s: Settings, counters: dict,
     return None, tokens
 
 
+def transcript(messages: list) -> list:
+    """The investigation as plain text: system prompt + one message with every step.
+
+    Sent to the Finding step instead of the raw history: with tool calls in the
+    history, gpt-oss tends to call a tool again even when none is offered."""
+    system = next((m for m in messages if isinstance(m, SystemMessage)), None)
+    lines = []
+    for m in messages:
+        if isinstance(m, SystemMessage):
+            continue
+        if isinstance(m, AIMessage):
+            if str(m.content).strip():
+                lines.append(f"[agent] {m.content}")
+            for tc in m.tool_calls:
+                args = {k: v for k, v in (tc.get("args") or {}).items() if k != "hypothesis"}
+                why = (tc.get("args") or {}).get("hypothesis")
+                lines.append(f"[call] {tc['name']}({json.dumps(args)})" + (f"  checking: {why}" if why else ""))
+        elif isinstance(m, ToolMessage):
+            lines.append(f"[result of {m.name}]\n{m.content}")
+        elif isinstance(m, HumanMessage) and m.content not in (prompts.NUDGE,):
+            lines.append(str(m.content))
+    out = [system] if system else []
+    return [*out, HumanMessage("\n\n".join(lines))]
+
+
 async def conclude(state: State, llm, s: Settings) -> dict:
     counters = bump(state)
-    prompt = [*state["messages"],
+    prompt = [*transcript(state["messages"]),
               HumanMessage(prompts.CONCLUDE.format(hypotheses=_hypotheses_text(state.get("hypotheses") or [])))]
     finding, used = await structured_call(llm, Finding, prompt, s, counters, "conclude")
     return {"finding": (finding or FALLBACK_FINDING).model_dump(),

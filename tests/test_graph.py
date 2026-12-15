@@ -277,7 +277,8 @@ def test_conclude_uses_json_schema_with_history_and_hypotheses():
     assert update["finding"] == NO_PROBLEM.model_dump()
     schema, method, messages = llm.structured_seen[0]
     assert (schema, method) == (Finding, "json_schema")
-    assert messages[:2] == state["messages"]
+    assert messages[0] == state["messages"][0]           # the system prompt
+    assert messages[1].content.startswith("ALERT: svc-a latency is high")
     assert "[rejected] svc-a is slow (evidence: p95 normal)" in messages[-1].content
     assert update["tokens"] == 50
 
@@ -320,3 +321,32 @@ def test_graph_end_to_end_with_fakes():
     assert final["stop_reason"] == "agent finished"
     assert final["tokens"] == 300 + 50
     assert json.dumps(final["finding"])  # plain data, storable by a checkpointer
+
+
+def test_conclude_sends_the_history_as_text_without_tool_calls():
+    tools = FakeTools()
+    state = triaged(tools)
+    state = apply(state, {"messages": [ai_call("query_metrics", "svc-a is slow", service="svc-a")]})
+    state = apply(state, run(g.act(state, tools.toolbox, settings())))
+    llm = FakeLLM(structured=[NO_PROBLEM])
+    run(g.conclude(state, llm, settings()))
+    messages = llm.structured_seen[0][2]
+    assert [type(m).__name__ for m in messages] == ["SystemMessage", "HumanMessage", "HumanMessage"]
+    body = messages[1].content
+    assert '[call] query_metrics({"service": "svc-a"})  checking: svc-a is slow' in body
+    assert "[result of query_metrics]" in body and "verdict" in body
+
+
+def test_daily_limit_is_not_retried():
+    tools = FakeTools()
+    daily = rate_limited("7m12s")
+    daily.message = "Rate limit reached on tokens per day (TPD): Limit 200000"
+    daily.args = (daily.message,)
+    llm = FakeLLM([daily, ai_text("never reached")])
+    update = run(g.investigate(triaged(tools), llm, tools.toolbox, settings()))
+    assert update["stop_reason"].startswith("API error: Rate limit reached on tokens per day")
+    assert update["counters"]["retries_429"] == 0 and no_sleep.waits == []
+    llm2 = FakeLLM(structured=[daily, NO_PROBLEM])
+    out = run(g.conclude(triaged(tools), llm2, settings()))
+    assert out["finding"]["likely_cause"] == "INCONCLUSIVE"   # stopped, did not burn retries
+    assert out["counters"]["phase2_failures"] == 1 and len(llm2.structured) == 1

@@ -55,6 +55,15 @@ def make_model():
     return ChatGroq(model=name, temperature=0, max_retries=0, **extra)
 
 
+class DailyLimitError(Exception):
+    """Groq's per-day quota (tokens or requests) is used up: waiting minutes will not help."""
+
+
+def is_daily_limit(error: groq.RateLimitError) -> bool:
+    text = str(error)
+    return "per day" in text or "(TPD)" in text or "(RPD)" in text
+
+
 def retry_after(error: groq.RateLimitError) -> float:
     """Seconds Groq asks us to wait ('Please try again in 6.19s' or 'in 1m2.5s')."""
     match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", str(error))
@@ -69,11 +78,16 @@ def retry_after(error: groq.RateLimitError) -> float:
 
 async def call_llm(make_call: Callable[[], Awaitable[Any]], on_retry: Callable[[float], None],
                    sleep: Sleep = asyncio.sleep, max_retries: int = MAX_429_RETRIES) -> Any:
-    """Run one LLM call; on a 429, wait as long as Groq asks and try again."""
+    """Run one LLM call; on a 429, wait as long as Groq asks and try again.
+
+    A per-day limit raises DailyLimitError at once: retrying only burns requests
+    (rejected calls count against the daily request quota too)."""
     for attempt in range(max_retries + 1):
         try:
             return await make_call()
         except groq.RateLimitError as e:
+            if is_daily_limit(e):
+                raise DailyLimitError(" ".join(str(e).split())[:300]) from e
             if attempt == max_retries:
                 raise
             wait = min(retry_after(e) + 0.5, MAX_WAIT_S)
