@@ -1,11 +1,14 @@
-"""The investigation graph.
+"""The incident graph.
 
-    triage -> investigate <-> act -> conclude
+    triage -> investigate <-> act -> conclude -> propose_fix -> approval -> apply_fix
+                                                     |             |           |
+                                                     +-------------+--> verify -> report
 
 triage collects service health and recent changes without the LLM. investigate
 asks the LLM for its next step; act runs the tool calls it asked for, with the
 guards (read-only tools only, a hypothesis per call, no repeats, a call limit).
-conclude turns everything into a structured Finding.
+conclude turns everything into a structured Finding. propose_fix, approval,
+apply_fix and verify are in agent/remediate.py; report in agent/report.py.
 """
 import asyncio
 import json
@@ -13,12 +16,13 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
 import groq
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
-from agent import prompts
+from agent import prompts, remediate
 from agent.llm import (
     Sleep,
     call_llm,
@@ -28,6 +32,7 @@ from agent.llm import (
     rescue_from_rejection,
     tokens_of,
 )
+from agent.report import write_report
 from agent.state import Finding, Hypothesis, State, ToolCallRecord, bump
 from agent.tools import ACTIONS, UPDATE_HYPOTHESIS, Toolbox
 
@@ -51,6 +56,10 @@ class Settings:
     conclude_retries: int = 2           # extra attempts after the first
     structured_method: str = "json_schema"
     changes_minutes: int = 120
+    verify_interval_s: int = 30
+    verify_timeout_s: int = 300
+    report_dir: Path = Path("reports")
+    report_store: object = None         # has save(row) -> id; None = Markdown only
     sleep: Sleep = asyncio.sleep
     log: Callable[[str], None] = print
 
@@ -301,14 +310,36 @@ def build_graph(llm, tools: Toolbox, settings: Settings | None = None, checkpoin
     async def conclude_node(state: State) -> dict:
         return await conclude(state, llm, s)
 
+    async def propose_fix_node(state: State) -> dict:
+        return await remediate.propose_fix(state, llm, s)
+
+    async def apply_fix_node(state: State) -> dict:
+        return await remediate.apply_fix(state, tools)
+
+    async def verify_node(state: State) -> dict:
+        return await remediate.verify(state, tools, s)
+
+    async def report_node(state: State) -> dict:
+        return {"report": write_report(state, s.report_dir, s.report_store)}
+
     g = StateGraph(State)
     g.add_node("triage", triage_node)
     g.add_node("investigate", investigate_node)
     g.add_node("act", act_node)
     g.add_node("conclude", conclude_node)
+    g.add_node("propose_fix", propose_fix_node)
+    g.add_node("approval", remediate.approval)
+    g.add_node("apply_fix", apply_fix_node)
+    g.add_node("verify", verify_node)
+    g.add_node("report", report_node)
     g.add_edge(START, "triage")
     g.add_edge("triage", "investigate")
     g.add_conditional_edges("investigate", after_investigate, ["act", "investigate", "conclude"])
     g.add_conditional_edges("act", after_act, ["investigate", "conclude"])
-    g.add_edge("conclude", END)
+    g.add_edge("conclude", "propose_fix")
+    g.add_conditional_edges("propose_fix", remediate.after_propose, ["approval", "report"])
+    g.add_conditional_edges("approval", remediate.after_approval, ["apply_fix", "report"])
+    g.add_conditional_edges("apply_fix", remediate.after_apply, ["verify", "report"])
+    g.add_edge("verify", "report")
+    g.add_edge("report", END)
     return g.compile(checkpointer=checkpointer)

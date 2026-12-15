@@ -1,20 +1,28 @@
 """CLI: investigate an alert with the LangGraph agent.
 
-    uv run python -m agent.run "ALERT: ..." [--thread-id ID]
+    uv run python -m agent.run "ALERT: ..." [--thread-id ID] [--auto-approve] [--approver NAME]
+
+A proposed fix waits for approval at the prompt. --auto-approve (tests only)
+approves it and records the approver as 'auto-approved (test)'.
 """
 import argparse
 import asyncio
+import getpass
 import json
+import sys
 import time
 import uuid
 import warnings
+from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from agent.graph import Settings, build_graph
 from agent.llm import make_model, model_name, structured_method
+from agent.report import PostgresReports
 from agent.runlog import append_run, run_record
 from agent.tools import Toolbox
 
@@ -61,38 +69,85 @@ def show(node: str, update: dict) -> None:
                 print(f"=== {node}: {key} ===\n{json.dumps(update[key], indent=2, default=str)}")
 
 
+AUTO_APPROVER = "auto-approved (test)"
+
+
+def ask_approval(request: dict, args: argparse.Namespace, prompt=input) -> dict:
+    """Show the finding, its evidence and the proposed action; get approve/reject."""
+    finding, action = request["finding"], request["proposed_action"]
+    print("\n=== APPROVAL NEEDED ===")
+    print(f"likely cause: {finding['likely_cause']}")
+    print(f"service: {finding['service']} | confidence: {finding['confidence']}")
+    print("evidence:")
+    for e in finding.get("evidence", []):
+        print(f"  - {e}")
+    print(f"proposed action: {action['action']}({action['target']})")
+    print(f"reason: {action['reason']}")
+    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if args.auto_approve:
+        print(f"decision: approve ({AUTO_APPROVER})")
+        return {"decision": "approve", "approver": AUTO_APPROVER, "at": at}
+    answer = prompt("Approve this action? [y/N]: ").strip().lower()
+    approver = args.approver or getpass.getuser()
+    return {"decision": "approve" if answer in ("y", "yes") else "reject", "approver": approver,
+            "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def pending_interrupts(snapshot) -> list:
+    return [i for task in snapshot.tasks for i in task.interrupts]
+
+
+async def drive(graph, config: dict, payload, args: argparse.Namespace) -> dict:
+    """Run until the graph ends, answering approval interrupts on the way."""
+    while True:
+        async for chunk in graph.astream(payload, config, stream_mode="updates"):
+            for node, update in chunk.items():
+                if node != "__interrupt__":
+                    show(node, update if isinstance(update, dict) else {})
+        snapshot = await graph.aget_state(config)
+        waiting = pending_interrupts(snapshot)
+        if not waiting:
+            return snapshot.values
+        payload = Command(resume=ask_approval(waiting[0].value, args))
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("alert")
+    p.add_argument("alert", nargs="?", help="the alert text (not needed to resume a thread)")
     p.add_argument("--thread-id", help="resume or name a run (default: a new id)")
-    return p.parse_args(argv)
+    p.add_argument("--auto-approve", action="store_true",
+                   help="TESTS ONLY: approve the proposed action without asking")
+    p.add_argument("--approver", help="name recorded as approver (default: your login name)")
+    args = p.parse_args(argv)
+    if not args.alert and not args.thread_id:
+        p.error("give an alert, or --thread-id to resume a run")
+    return args
 
 
 async def main(argv=None) -> dict:
     args = parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)  # progress shows at once, even into a file
     load_dotenv()
     model = model_name()
     llm = make_model()
     run_id = uuid.uuid4().hex[:12]
     thread_id = args.thread_id or run_id
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 200}
-    settings = Settings(structured_method=structured_method(model))
+    settings = Settings(structured_method=structured_method(model), report_store=PostgresReports())
     started = time.monotonic()
     print(f"model: {model} | thread: {thread_id} | token budget: {settings.token_budget}")
 
     async with MCPAdapter(SERVERS) as adapter:
         tools = Toolbox.from_langchain(await adapter.list_tools())
         graph = build_graph(llm, tools, settings, checkpointer=InMemorySaver())
-        async for chunk in graph.astream({"alert": args.alert, "run_id": run_id}, config,
-                                         stream_mode="updates"):
-            for node, update in chunk.items():
-                show(node, update)
-        state = (await graph.aget_state(config)).values
+        state = await drive(graph, config, {"alert": args.alert, "run_id": run_id}, args)
 
     duration = time.monotonic() - started
     record = run_record(state, thread_id=thread_id, model=model, duration_s=duration, finished=True)
     append_run(record)
     c = record["counters"]
+    if state.get("report"):
+        print(f"report: {state['report']['path']} (db id {state['report']['db_id']})")
     print(f"--- tool calls: {record['tool_calls']} | tokens: {record['tokens']} | "
           f"duration: {duration:.0f} s | empty endings: {c.get('empty_endings', 0)} | "
           f"nudges: {c.get('nudges', 0)} | rescued: {c.get('rescued_calls', 0)} | "

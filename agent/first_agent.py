@@ -199,7 +199,9 @@ async def main(alert: str) -> Finding:
     model = make_model()
     print(f"model: {model.model_name} | reasoning_effort: {model.reasoning_effort}")
     async with MCPAdapter(SERVERS) as adapter:
-        tools = await adapter.list_tools()
+        # read-only tools only: the server also offers action tools (restart, rollback)
+        tools = [t for t in await adapter.list_tools()
+                 if t.name not in ("restart_service", "rollback_change")]
         msgs = await investigate(model, tools, alert)
 
     for msg in msgs:

@@ -1,5 +1,7 @@
 """Fake LLM, fake tools and fake API errors for the graph tests."""
 import json
+import tempfile
+from pathlib import Path
 
 import groq
 import httpx
@@ -148,5 +150,6 @@ no_sleep.waits = []
 
 def settings(**overrides) -> Settings:
     no_sleep.waits.clear()
-    return Settings(**({"sleep": no_sleep, "log": lambda msg: None, "token_budget": 60000}
-                       | overrides))
+    defaults = {"sleep": no_sleep, "log": lambda msg: None, "token_budget": 60000,
+                "report_dir": Path(tempfile.mkdtemp(prefix="reports-")), "report_store": None}
+    return Settings(**(defaults | overrides))

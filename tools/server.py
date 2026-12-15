@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from mcp.server import MCPServer
 from pydantic import BeforeValidator
 
+from tools import actions as _actions
 from tools.changelog import get_recent_changes as _get_recent_changes
 from tools.metrics import Metric
 from tools.metrics import query_metrics as _query_metrics
@@ -126,6 +127,25 @@ def run_safe_command(command: SafeCommand, container: OptionalStr = None) -> str
     Minimal images may lack df or tc; the result then says so. Output is cut to about
     60 lines / 3000 characters, with a note when cut."""
     return _out(_run_safe_command(command, container))
+
+
+# ---------- action tools: they CHANGE the system ----------
+# Only the agent's apply_fix node calls these, after a person approved.
+# The investigating LLM is never given them (agent/tools.py READ_ONLY).
+
+@mcp.tool()
+def restart_service(service: str) -> str:
+    """ACTION (changes the system; needs human approval): restart one service's container."""
+    log.info("ACTION restart_service(%s)", service)
+    return _out(_actions.restart_service(service))
+
+
+@mcp.tool()
+def rollback_change(change_id: int) -> str:
+    """ACTION (changes the system; needs human approval): undo a change from get_recent_changes,
+    by its id."""
+    log.info("ACTION rollback_change(%s)", change_id)
+    return _out(_actions.rollback_change(change_id))
 
 
 if __name__ == "__main__":
