@@ -1,4 +1,8 @@
-"""The incident report: Markdown in reports/ and a row in the Postgres reports table."""
+"""The incident report: Markdown in reports/ and a row in the Postgres reports table.
+
+The row keeps the full Markdown too, so a report can be shown from the database
+alone:  uv run python -m agent.reports [list | show ID | show latest]
+"""
 import json
 import os
 from datetime import UTC, datetime
@@ -27,13 +31,27 @@ CREATE TABLE IF NOT EXISTS reports (
     markdown_path TEXT
 )"""
 
+# Columns added in week 3 (existing tables get them on the next save).
+MIGRATE_SQL = """
+ALTER TABLE reports
+    ADD COLUMN IF NOT EXISTS thread_id   TEXT,
+    ADD COLUMN IF NOT EXISTS stop_reason TEXT,
+    ADD COLUMN IF NOT EXISTS tokens      INTEGER,
+    ADD COLUMN IF NOT EXISTS cost_usd    NUMERIC(12, 6),
+    ADD COLUMN IF NOT EXISTS markdown    TEXT"""
+
 INSERT_SQL = """
-INSERT INTO reports (run_id, alert, title, likely_cause, service, confidence, evidence, timeline,
-                     action, approver, verification, follow_ups, markdown_path)
-VALUES (%(run_id)s, %(alert)s, %(title)s, %(likely_cause)s, %(service)s, %(confidence)s,
-        %(evidence)s, %(timeline)s, %(action)s, %(approver)s, %(verification)s, %(follow_ups)s,
-        %(markdown_path)s)
+INSERT INTO reports (run_id, thread_id, alert, title, likely_cause, service, confidence, evidence,
+                     timeline, action, approver, verification, follow_ups, stop_reason, tokens,
+                     cost_usd, markdown, markdown_path)
+VALUES (%(run_id)s, %(thread_id)s, %(alert)s, %(title)s, %(likely_cause)s, %(service)s,
+        %(confidence)s, %(evidence)s, %(timeline)s, %(action)s, %(approver)s, %(verification)s,
+        %(follow_ups)s, %(stop_reason)s, %(tokens)s, %(cost_usd)s, %(markdown)s, %(markdown_path)s)
 RETURNING id"""
+
+LIST_SQL = """
+SELECT id, created_at, thread_id, alert, title, service, confidence, verification, cost_usd
+FROM reports ORDER BY id DESC LIMIT %(n)s"""
 
 
 class PostgresReports:
@@ -42,15 +60,36 @@ class PostgresReports:
     def __init__(self, url: str = DB_URL):
         self.url = url
 
-    def save(self, row: dict) -> int:
+    def _conn(self):
         import psycopg
+        from psycopg.rows import dict_row
+
+        conn = psycopg.connect(self.url, row_factory=dict_row)
+        conn.execute(CREATE_SQL)
+        conn.execute(MIGRATE_SQL)
+        return conn
+
+    def save(self, row: dict) -> int:
         from psycopg.types.json import Jsonb
 
         params = {k: Jsonb(v) if k in ("evidence", "timeline", "follow_ups") else v
                   for k, v in row.items()}
-        with psycopg.connect(self.url) as conn:
-            conn.execute(CREATE_SQL)
-            return conn.execute(INSERT_SQL, params).fetchone()[0]
+        with self._conn() as conn:
+            return conn.execute(INSERT_SQL, params).fetchone()["id"]
+
+    def get(self, report_id: int) -> dict | None:
+        with self._conn() as conn:
+            return conn.execute("SELECT * FROM reports WHERE id = %(id)s",
+                                {"id": report_id}).fetchone()
+
+    def latest_id(self) -> int | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT max(id) AS id FROM reports").fetchone()
+        return row["id"] if row else None
+
+    def list(self, limit: int = 20) -> list[dict]:
+        with self._conn() as conn:
+            return conn.execute(LIST_SQL, {"n": limit}).fetchall()
 
 
 def action_text(state: State) -> str:
@@ -61,6 +100,8 @@ def action_text(state: State) -> str:
     approval = state.get("approval")
     if approval:
         text += f" | {approval['decision']} by {approval['approver']} at {approval['at']}"
+        if approval.get("comment"):
+            text += f" ({approval['comment']})"
     result = state.get("action_result")
     if result:
         text += f" | result: {result['result']}"
@@ -72,6 +113,8 @@ def verification_text(state: State) -> str:
     if v:
         return ("RECOVERED: " if v["recovered"] else "NOT RECOVERED: ") + v["summary"]
     result = state.get("action_result")
+    if result and result.get("dry_run"):
+        return f"not verified: dry run, nothing was changed ({result['result']})"
     if result and not result.get("done"):
         return f"not verified: the action did not complete ({result['result']})"
     approval = state.get("approval")
@@ -92,7 +135,8 @@ def timeline(state: State) -> list[dict]:
         events.append({"at": "", "event": f"investigation ended: {state['stop_reason']}"})
     if state.get("approval"):
         a = state["approval"]
-        events.append({"at": a["at"], "event": f"action {a['decision']} by {a['approver']}"})
+        note = f" ({a['comment']})" if a.get("comment") else ""
+        events.append({"at": a["at"], "event": f"action {a['decision']} by {a['approver']}{note}"})
     if state.get("verification"):
         v = state["verification"]
         events.append({"at": v["at"], "event": f"verification: {verification_text(state)}"})
@@ -113,7 +157,9 @@ def follow_ups(state: State) -> list[str]:
     if approval and approval["decision"] != "approved":
         items.append("The proposed action was rejected: decide on a fix by hand.")
     result = state.get("action_result")
-    if result and not result.get("done"):
+    if result and result.get("dry_run"):
+        items.append("Dry run: nothing was changed. Apply the fix by hand if it is still wanted.")
+    elif result and not result.get("done"):
         items.append(f"The action did not complete ({result['result']}): fix by hand.")
     proposal = state.get("proposed_action") or {}
     if proposal.get("action") == "none" and not cause.startswith(("INCONCLUSIVE", "NO PROBLEM")):
@@ -136,8 +182,10 @@ def build_report(state: State) -> tuple[dict, str]:
     """(row for the database, Markdown text)."""
     finding = state.get("finding") or {}
     title = f"{state.get('alert', '')} -> {finding.get('likely_cause', '')}"[:200]
+    usage = state.get("usage") or {}
     row = {
         "run_id": state.get("run_id"),
+        "thread_id": state.get("thread_id"),
         "alert": state.get("alert", ""),
         "title": title,
         "likely_cause": finding.get("likely_cause", ""),
@@ -149,8 +197,14 @@ def build_report(state: State) -> tuple[dict, str]:
         "approver": (state.get("approval") or {}).get("approver"),
         "verification": verification_text(state),
         "follow_ups": follow_ups(state),
+        "stop_reason": state.get("stop_reason"),
+        "tokens": state.get("tokens", 0),
+        "cost_usd": usage.get("cost_usd"),
     }
     c = state.get("counters") or {}
+    cost = (f" | cost ${usage['cost_usd']:.4f} ({usage.get('input', 0)} input, "
+            f"{usage.get('cached', 0)} cached, {usage.get('output', 0)} output tokens)"
+            if usage else "")
     md = [
         f"# {title}",
         "",
@@ -160,8 +214,10 @@ def build_report(state: State) -> tuple[dict, str]:
         f"- **Confidence:** {row['confidence']}",
         f"- **Action:** {row['action']}",
         f"- **Verification:** {row['verification']}",
-        (f"- **Run:** {row['run_id']} | tokens {state.get('tokens', 0)} | "
-        f"LLM steps {state.get('steps', 0)} | counters {json.dumps(c)}"),
+        (f"- **Run:** {row['run_id']} (thread {row['thread_id']}) | tokens {row['tokens']} | "
+         f"LLM steps {state.get('steps', 0)}{cost}"),
+        f"- **Investigation ended:** {row['stop_reason'] or 'n/a'}",
+        f"- **Counters:** {json.dumps({k: v for k, v in c.items() if v})}",
         "",
         "## Evidence",
         *_bullets(row["evidence"], "(none)"),
@@ -188,6 +244,7 @@ def write_report(state: State, report_dir: Path, store) -> dict:
     path = report_dir / f"{stamp}-{state.get('run_id') or 'run'}.md"
     path.write_text(markdown)
     row["markdown_path"] = str(path)
+    row["markdown"] = markdown
     db_id, db_error = None, None
     if store is not None:
         try:

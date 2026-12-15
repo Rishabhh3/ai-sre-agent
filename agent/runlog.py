@@ -25,6 +25,7 @@ def run_record(state: dict, *, thread_id: str, model: str, duration_s: float,
         "tool_calls_total": len([r for r in history
                                  if not str(r.get("outcome", "")).startswith("refused")]),
         "tokens": state.get("tokens", 0),
+        "usage": state.get("usage") or {},
         "llm_steps": state.get("steps", 0),
         "counters": state.get("counters") or {},
         "proposed_action": state.get("proposed_action"),
