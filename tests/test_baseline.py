@@ -88,3 +88,15 @@ def test_self_time_p95_per_entry_operation(monkeypatch):
 def test_p95_nearest_rank():
     assert bl.p95(list(range(1, 101))) == 95
     assert bl.p95([7.0]) == 7.0
+
+
+def test_cli_window_length():
+    from datetime import UTC, datetime
+
+    from tools import baseline as bl
+
+    assert bl.parse_cli(["baseline.py"]) == {"window_minutes": 20, "force": False, "at": None}
+    assert bl.parse_cli(["baseline.py", "--minutes", "60"])["window_minutes"] == 60
+    args = bl.parse_cli(["baseline.py", "--minutes", "60", "--at", "2026-12-15T16:21:00Z", "--force"])
+    assert args == {"window_minutes": 60, "force": True,
+                    "at": datetime(2026, 12, 15, 16, 21, tzinfo=UTC)}

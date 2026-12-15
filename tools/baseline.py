@@ -157,12 +157,18 @@ def load_baseline() -> dict:
     return json.loads(BASELINE_FILE.read_text())
 
 
+def parse_cli(argv: list[str]) -> dict:
+    """--minutes N (window length, default 20), --at TIME (window end, default now), --force."""
+    args: dict = {"window_minutes": 20, "force": "--force" in argv, "at": None}
+    if "--minutes" in argv:
+        args["window_minutes"] = int(argv[argv.index("--minutes") + 1])
+    if "--at" in argv:
+        # --at 2026-12-15T09:26:17Z re-measures the healthy window that ended then
+        args["at"] = datetime.fromisoformat(argv[argv.index("--at") + 1])
+    return args
+
+
 if __name__ == "__main__":
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
-    # --at 2026-12-15T09:26:17Z re-measures the healthy window that ended then
-    at = None
-    if "--at" in sys.argv:
-        at = datetime.fromisoformat(sys.argv[sys.argv.index("--at") + 1])
-    result = capture_baseline(force="--force" in sys.argv, at=at)
+    result = capture_baseline(**parse_cli(sys.argv))
     save_baseline(result)
-    log.info("Saved %d services to %s", len(result["services"]), BASELINE_FILE)
