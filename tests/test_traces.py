@@ -435,3 +435,24 @@ def test_blank_optional_arguments_use_defaults(jaeger, arguments):
     result = json.loads(tool_text(arguments))
     assert result["kind"] == "errors"
     assert result["window"].endswith("(15 min, ending 60 s ago so traces are complete)")
+
+
+# ---------- stray spans under a reused trace id ----------
+
+def test_a_stray_old_span_does_not_push_a_trace_out_of_the_window(jaeger):
+    """Seen live: order traces carried one span from ~an hour earlier under the same id."""
+    jaeger["failed"] = checkout_failure() + [
+        span("t1", "z", "quote", "GET /getquote", 0, 5, error="stale", before_window=True)]
+    result = tr.get_traces("checkout")
+    [origin] = result["error_origins"]
+    assert origin["origin"] == "payment: oteldemo.PaymentService/Charge"  # not the stray span
+    assert "quote" not in origin["typical_path"]
+
+
+def test_trace_start_uses_the_services_own_spans():
+    early = tr.Span("z", None, "quote", "GET /getquote", 2, 0, 1)
+    own = tr.Span("b", None, "checkout", "PlaceOrder", 2, 3600 * 10**9, 3601 * 10**9)
+    assert tr.trace_start([early, own], "checkout") == 3600 * 10**9
+    assert tr.trace_start([early, own], "payment") == 0       # no own span: earliest of all
+    assert tr.drop_strays([early, own], "checkout") == [own]
+    assert tr.drop_strays([early], "checkout") == [early]     # never drop everything

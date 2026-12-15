@@ -141,6 +141,25 @@ class Sample:
     seen: set[str] = field(default_factory=set)  # every trace id met, kept or not
 
 
+STRAY_S = 600  # a span starting this long before the rest of its trace is a stray (a reused trace id)
+
+
+def trace_start(spans: list[Span], service: str) -> int:
+    """When the request reached `service` (its earliest own span), else the trace's earliest span.
+
+    Not simply the earliest span: some traces carry a stray span from much earlier under the
+    same trace id, which would date the whole request outside the window."""
+    own = [s.start for s in spans if s.service == service]
+    return min(own) if own else min(s.start for s in spans)
+
+
+def drop_strays(spans: list[Span], service: str) -> list[Span]:
+    """Leave out spans that start long before `service`'s part of the trace."""
+    anchor = trace_start(spans, service)
+    kept = [s for s in spans if s.start >= anchor - STRAY_S * 10**9]
+    return kept or spans
+
+
 def _collect(raw: list[dict], service: str, start_ns: int, end_ns: int, sample: Sample) -> int:
     """Filter by start time (Jaeger's filter is loose), drop noise traces and flag-system spans.
 
@@ -151,7 +170,8 @@ def _collect(raw: list[dict], service: str, start_ns: int, end_ns: int, sample: 
         if trace_id in sample.seen:  # the same trace can come back from a second query
             continue
         sample.seen.add(trace_id)
-        if not start_ns <= min(s.start for s in spans) <= end_ns:
+        spans = drop_strays(spans, service)
+        if not start_ns <= trace_start(spans, service) <= end_ns:
             sample.outside_window += 1
             continue
         label = trace_noise_label([t for s in spans for t in s.noise_text])
@@ -370,14 +390,14 @@ def _errors(service: str, start_ns: int, end_ns: int, minutes: int, limit: int) 
     if recent:
         out["error_rate_in_recent_sample"] = (
             f"{failed_recent} of {len(recent)} ({_pct(failed_recent, len(recent))})")
-        out["recent_sample_since"] = _rfc3339(min(min(s.start for s in t) for t in recent))
+        out["recent_sample_since"] = _rfc3339(min(trace_start(t, service) for t in recent))
     else:
         out["error_rate_in_recent_sample"] = f"no traces through {service} in the last {minutes} min"
 
     # the recent sample may cover only minutes of a busy service: also ask for failures window-wide
     sent = _collect(_fetch(service, start_ns, end_ns, errors=True), service, start_ns, end_ns, sample)
     capped = sent >= SAMPLE
-    found = [(min(s.start for s in spans), o) for spans in sample.traces.values()
+    found = [(trace_start(spans, service), o) for spans in sample.traces.values()
              if (o := error_origin(spans, known))]
     found.sort(key=lambda f: f[0], reverse=True)
     examined = found[:limit]
