@@ -1,0 +1,314 @@
+"""The investigation graph.
+
+    triage -> investigate <-> act -> conclude
+
+triage collects service health and recent changes without the LLM. investigate
+asks the LLM for its next step; act runs the tool calls it asked for, with the
+guards (read-only tools only, a hypothesis per call, no repeats, a call limit).
+conclude turns everything into a structured Finding.
+"""
+import asyncio
+import json
+import os
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import groq
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph import END, START, StateGraph
+
+from agent import prompts
+from agent.llm import (
+    Sleep,
+    call_llm,
+    is_empty,
+    is_tool_use_failure,
+    rescue_from_reasoning,
+    rescue_from_rejection,
+    tokens_of,
+)
+from agent.state import Finding, Hypothesis, State, ToolCallRecord, bump
+from agent.tools import ACTIONS, UPDATE_HYPOTHESIS, Toolbox
+
+FALLBACK_FINDING = Finding(likely_cause="INCONCLUSIVE", service="none", confidence="low",
+                           evidence=["agent failed to produce a conclusion"])
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+@dataclass
+class Settings:
+    max_tool_calls: int = 12
+    token_budget: int = field(default_factory=lambda: _env_int("AGENT_TOKEN_BUDGET", 60000))
+    max_nudges: int = 2
+    max_invalid_replies: int = 3
+    conclude_retries: int = 2           # extra attempts after the first
+    structured_method: str = "json_schema"
+    changes_minutes: int = 120
+    sleep: Sleep = asyncio.sleep
+    log: Callable[[str], None] = print
+
+
+def now_utc() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def call_key(tool: str, args: dict) -> str:
+    return f"{tool} {json.dumps(args, sort_keys=True, default=str)}"
+
+
+def _short(error: Exception, limit: int = 300) -> str:
+    return " ".join(str(error).split())[:limit]
+
+
+# ---------- triage ----------
+
+async def triage(state: State, tools: Toolbox, s: Settings) -> dict:
+    """Service health and recent changes, straight from the tools (no LLM)."""
+    history: list[ToolCallRecord] = []
+    results = {}
+    for name, args in (("get_service_health", {}),
+                       ("get_recent_changes", {"since_minutes": s.changes_minutes})):
+        try:
+            text, outcome = await tools.call(name, args), "ok"
+        except Exception as e:  # noqa: BLE001 - a broken tool must not stop the run
+            text, outcome = f"error: {_short(e)}", f"error: {_short(e, 100)}"
+        results[name] = text
+        history.append({"tool": name, "args": tools.normalize(name, args), "hypothesis": "",
+                        "phase": "triage", "at": now_utc(), "chars": len(text), "outcome": outcome})
+    first = HumanMessage(prompts.TRIAGE_MESSAGE.format(
+        alert=state["alert"], health=results["get_service_health"],
+        changes=results["get_recent_changes"]))
+    return {
+        "started_at": state.get("started_at") or now_utc(),
+        "triage": results,
+        "messages": [SystemMessage(prompts.INVESTIGATE_SYSTEM.format(max_calls=s.max_tool_calls)),
+                     first],
+        "tool_history": history,
+        "hypotheses": [],
+        "steps": 0,
+        "tokens": state.get("tokens", 0),
+        "counters": bump(state),
+    }
+
+
+# ---------- investigate ----------
+
+async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
+    """One LLM step: it either asks for tool calls or gives its conclusion."""
+    counters, tokens = bump(state), state.get("tokens", 0)
+    if tokens >= s.token_budget:
+        return {"stop_reason": f"token budget reached ({tokens} of {s.token_budget})"}
+
+    def on_retry(wait: float) -> None:
+        counters["retries_429"] += 1
+        s.log(f"[rate limited: waiting {wait:.0f} s]")
+
+    allowed = [*tools.read_only(), UPDATE_HYPOTHESIS]
+    bound = llm.bind_tools(tools.investigation_specs())
+    update: dict = {"steps": state.get("steps", 0) + 1, "counters": counters}
+    try:
+        ai = await call_llm(lambda: bound.ainvoke(state["messages"]), on_retry, s.sleep)
+    except groq.BadRequestError as e:
+        counters["invalid_tool_calls"] += 1
+        call = rescue_from_rejection(e, tools.schemas(allowed)) if is_tool_use_failure(e) else None
+        if call:
+            counters["rescued_calls"] += 1
+            return update | {"messages": [AIMessage(content="", tool_calls=[call])]}
+        if is_tool_use_failure(e) and counters["invalid_tool_calls"] <= s.max_invalid_replies:
+            return update | {"messages": [HumanMessage(prompts.INVALID_CALL.format(error=_short(e)))]}
+        return update | {"stop_reason": f"API error: {_short(e)}"}
+    except groq.APIError as e:  # rate limit after all retries, connection, server errors
+        return update | {"stop_reason": f"API error: {_short(e)}"}
+
+    update["tokens"] = tokens + tokens_of(ai)
+    if ai.tool_calls:
+        return update | {"messages": [ai]}
+    if is_empty(ai):
+        counters["empty_endings"] += 1
+        call = rescue_from_reasoning(ai, tools.schemas(allowed))
+        if call:
+            counters["rescued_calls"] += 1
+            rescued = AIMessage(content="", tool_calls=[call],
+                                additional_kwargs=ai.additional_kwargs,
+                                response_metadata=ai.response_metadata)
+            return update | {"messages": [rescued]}
+        if counters["nudges"] < s.max_nudges:
+            counters["nudges"] += 1
+            return update | {"messages": [HumanMessage(prompts.NUDGE)]}
+        return update | {"stop_reason": f"empty answer after {s.max_nudges} nudges"}
+    return update | {"messages": [ai], "stop_reason": "agent finished"}
+
+
+def after_investigate(state: State) -> str:
+    if state.get("stop_reason"):
+        return "conclude"
+    last = state["messages"][-1]
+    if isinstance(last, AIMessage) and last.tool_calls:
+        return "act"
+    return "investigate"  # a nudge or a correction was added
+
+
+# ---------- act ----------
+
+def _note_hypothesis(hypotheses: list[Hypothesis], text: str, status: str | None = None,
+                     evidence: str | None = None) -> Hypothesis:
+    for h in hypotheses:
+        if h["text"].strip().lower() == text.strip().lower():
+            break
+    else:
+        h = {"text": text.strip(), "status": "open", "evidence": []}
+        hypotheses.append(h)
+    if status in ("open", "confirmed", "rejected"):
+        h["status"] = status
+    if evidence and evidence.strip() and evidence.strip() not in h["evidence"]:
+        h["evidence"].append(evidence.strip())
+    return h
+
+
+async def act(state: State, tools: Toolbox, s: Settings) -> dict:
+    """Run the tool calls the LLM asked for, through the guards."""
+    ai = state["messages"][-1]
+    counters = bump(state)
+    history = list(state.get("tool_history") or [])
+    hypotheses = [dict(h, evidence=list(h["evidence"])) for h in state.get("hypotheses") or []]
+    seen = {call_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok"}
+    made = sum(1 for r in history if r["phase"] == "investigate" and not r["outcome"].startswith("refused"))
+    replies = []
+
+    for tc in ai.tool_calls:
+        name, args = tc["name"], dict(tc.get("args") or {})
+        hypothesis = str(args.pop("hypothesis", "") or "").strip()
+        record: ToolCallRecord = {"tool": name, "args": args, "hypothesis": hypothesis,
+                                  "phase": "investigate", "at": now_utc(), "chars": 0}
+
+        if name == UPDATE_HYPOTHESIS:
+            h = _note_hypothesis(hypotheses, str(args.get("text", "")), args.get("status"),
+                                 str(args.get("evidence", "")))
+            replies.append(ToolMessage(f"noted: [{h['status']}] {h['text']}", tool_call_id=tc["id"],
+                                       name=name))
+            continue
+
+        refusal = None
+        norm = tools.normalize(name, args) if name in tools.tools else args
+        if name in ACTIONS:
+            counters["action_calls_refused"] += 1
+            refusal = "not available while investigating: only read-only tools may be used"
+        elif name not in tools.read_only():
+            counters["invalid_tool_calls"] += 1
+            refusal = f"no tool named '{name}'. Tools: {', '.join(tools.read_only())}"
+        elif not hypothesis:
+            counters["missing_hypothesis"] += 1
+            refusal = "state the guess this call checks in the 'hypothesis' argument, then call again"
+        elif call_key(name, norm) in seen:
+            counters["repeats_refused"] += 1
+            refusal = "already called with these arguments (the result is above). Try something else"
+        elif made >= s.max_tool_calls:
+            refusal = f"tool-call limit ({s.max_tool_calls}) reached. Give your conclusion now"
+
+        if refusal:
+            text = f"Refused: {refusal}."
+            record |= {"args": norm, "outcome": f"refused: {refusal}"}
+        else:
+            try:
+                text, outcome = await tools.call(name, args), "ok"
+            except Exception as e:  # noqa: BLE001 - report the failure to the LLM
+                text, outcome = f"error: {_short(e)}", f"error: {_short(e, 100)}"
+            made += 1
+            seen.add(call_key(name, norm))
+            _note_hypothesis(hypotheses, hypothesis)
+            record |= {"args": norm, "chars": len(text), "outcome": outcome}
+        history.append(record)
+        replies.append(ToolMessage(text, tool_call_id=tc["id"], name=name))
+
+    update = {"messages": replies, "tool_history": history, "hypotheses": hypotheses,
+              "counters": counters}
+    if made >= s.max_tool_calls:
+        update["stop_reason"] = f"tool-call limit reached ({s.max_tool_calls})"
+    return update
+
+
+def after_act(state: State) -> str:
+    return "conclude" if state.get("stop_reason") else "investigate"
+
+
+# ---------- conclude ----------
+
+def _hypotheses_text(hypotheses: list[Hypothesis]) -> str:
+    if not hypotheses:
+        return ""
+    lines = [f"- [{h['status']}] {h['text']}" + (f" (evidence: {'; '.join(h['evidence'])})"
+                                                 if h["evidence"] else "")
+             for h in hypotheses]
+    return "\nYour hypotheses:\n" + "\n".join(lines)
+
+
+async def structured_call(llm, schema, messages, s: Settings, counters: dict,
+                          label: str) -> tuple[object | None, int]:
+    """Phase-2 style: ask for `schema`, retrying; returns (parsed or None, tokens used)."""
+    structured = llm.with_structured_output(schema, method=s.structured_method, include_raw=True)
+
+    def on_retry(wait: float) -> None:
+        counters["retries_429"] += 1
+        s.log(f"[rate limited: waiting {wait:.0f} s]")
+
+    tokens = 0
+    for attempt in range(1, s.conclude_retries + 2):
+        try:
+            out = await call_llm(lambda: structured.ainvoke(messages), on_retry, s.sleep)
+        except groq.APIError as e:
+            counters["phase2_failures"] += 1
+            s.log(f"[{label} attempt {attempt} failed: {_short(e, 200)}]")
+            continue
+        tokens += tokens_of(out.get("raw"))
+        parsed = out.get("parsed")
+        if parsed is not None and (not isinstance(parsed, Finding) or parsed.likely_cause.strip()):
+            return parsed, tokens
+        counters["phase2_failures"] += 1
+        s.log(f"[{label} attempt {attempt} came back empty: {out.get('parsing_error')}]")
+    return None, tokens
+
+
+async def conclude(state: State, llm, s: Settings) -> dict:
+    counters = bump(state)
+    prompt = [*state["messages"],
+              HumanMessage(prompts.CONCLUDE.format(hypotheses=_hypotheses_text(state.get("hypotheses") or [])))]
+    finding, used = await structured_call(llm, Finding, prompt, s, counters, "conclude")
+    return {"finding": (finding or FALLBACK_FINDING).model_dump(),
+            "tokens": state.get("tokens", 0) + used, "counters": counters}
+
+
+# ---------- the graph ----------
+
+def build_graph(llm, tools: Toolbox, settings: Settings | None = None, checkpointer=None):
+    s = settings or Settings()
+
+    async def triage_node(state: State) -> dict:
+        return await triage(state, tools, s)
+
+    async def investigate_node(state: State) -> dict:
+        return await investigate(state, llm, tools, s)
+
+    async def act_node(state: State) -> dict:
+        return await act(state, tools, s)
+
+    async def conclude_node(state: State) -> dict:
+        return await conclude(state, llm, s)
+
+    g = StateGraph(State)
+    g.add_node("triage", triage_node)
+    g.add_node("investigate", investigate_node)
+    g.add_node("act", act_node)
+    g.add_node("conclude", conclude_node)
+    g.add_edge(START, "triage")
+    g.add_edge("triage", "investigate")
+    g.add_conditional_edges("investigate", after_investigate, ["act", "investigate", "conclude"])
+    g.add_conditional_edges("act", after_act, ["investigate", "conclude"])
+    g.add_edge("conclude", END)
+    return g.compile(checkpointer=checkpointer)
