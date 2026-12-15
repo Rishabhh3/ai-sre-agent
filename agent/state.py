@@ -17,6 +17,7 @@ COUNTERS = (
     "retries_429",            # waits after a Groq rate-limit reply
     "invalid_tool_calls",     # replies the API rejected (bad tool name or arguments)
     "repeats_refused",        # same tool + same arguments asked twice
+    "near_repeats_refused",   # same call again with only the time window changed
     "missing_hypothesis",     # tool call refused because no hypothesis was stated
     "action_calls_refused",   # investigation asked for a tool it may not use
     "phase2_failures",        # structured-output attempts that failed (Finding or action)
@@ -34,8 +35,9 @@ class Finding(BaseModel):
 
 class ProposedAction(BaseModel):
     """One remediation step, or none."""
-    action: Literal["rollback_change", "restart_service", "none"]
-    target: str = Field(description="change id for rollback_change, service name for restart_service, '' for none")
+    action: Literal["rollback_change", "restart_service", "scale_service", "clear_disk", "none"]
+    target: str = Field(description="change id for rollback_change; service name for "
+                                    "restart_service, scale_service and clear_disk; '' for none")
     reason: str = Field(description="One line tying the action to the evidence")
 
 
@@ -57,6 +59,7 @@ class ToolCallRecord(TypedDict, total=False):
 
 class State(TypedDict, total=False):
     run_id: str
+    thread_id: str
     alert: str
     started_at: str
     triage: dict[str, str]              # tool name -> result text
@@ -64,6 +67,7 @@ class State(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     steps: int                          # LLM calls made while investigating
     tokens: int                         # all LLM tokens of the run
+    usage: dict                         # tokens by kind and USD cost (agent/cost.py)
     tool_history: list[ToolCallRecord]
     counters: dict[str, int]
     stop_reason: str                    # why the investigation ended

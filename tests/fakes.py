@@ -107,6 +107,11 @@ SCHEMAS = {
                         "required": ["service"]},
     "rollback_change": {"type": "object", "properties": {"change_id": {"type": "integer"}},
                         "required": ["change_id"]},
+    "scale_service": {"type": "object", "properties": {
+        "service": {"type": "string"}, "factor": {"type": "number", "default": 2.0}},
+        "required": ["service"]},
+    "clear_disk": {"type": "object", "properties": {"service": {"type": "string"}},
+                   "required": ["service"]},
 }
 
 
@@ -125,6 +130,8 @@ class FakeTools:
             "run_safe_command": json.dumps({"output": ["ok"]}),
             "restart_service": json.dumps({"result": "restarted"}),
             "rollback_change": json.dumps({"result": "rolled back"}),
+            "scale_service": json.dumps({"result": "scaled"}),
+            "clear_disk": json.dumps({"result": "cleared"}),
         } | (answers or {})
         self.toolbox = Toolbox([
             Tool(name, f"{name} tool", SCHEMAS[name], self._runner(name))

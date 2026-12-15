@@ -6,7 +6,7 @@ from typing import Any
 
 READ_ONLY = ("get_service_health", "get_recent_changes", "query_metrics", "get_traces",
              "run_safe_command")
-ACTIONS = ("restart_service", "rollback_change")
+ACTIONS = ("restart_service", "rollback_change", "scale_service", "clear_disk")
 UPDATE_HYPOTHESIS = "update_hypothesis"
 
 HYPOTHESIS_ARG = {

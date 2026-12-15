@@ -235,7 +235,7 @@ def test_tool_call_limit():
     state = triaged(tools)
     for i in range(12):
         state = apply(state, {"messages": [ai_call("query_metrics", f"guess {i}", f"c{i}",
-                                                   service="svc-a", minutes=10 + i)]})
+                                                   service=f"svc-{i}")]})
         state = apply(state, run(g.act(state, tools.toolbox, settings())))
     assert state["stop_reason"] == "tool-call limit reached (12)"
     assert g.after_act(state) == "conclude"
@@ -399,3 +399,72 @@ def test_finding_service_name_is_normalised():
                     evidence=["errors start in svc-a"])
     update = run(g.conclude(state, FakeLLM(structured=[found]), settings()))
     assert update["finding"]["service"] == "svc-a"
+
+
+# ---------- safety limits ----------
+
+def test_step_limit_stops_before_calling_the_llm():
+    tools = FakeTools()
+    llm = FakeLLM([])
+    update = run(g.investigate(triaged(tools, steps=5), llm, tools.toolbox,
+                               settings(max_llm_steps=5)))
+    assert update == {"stop_reason": "step limit reached (5 of 5 LLM steps)"}
+    assert llm.seen == []
+
+
+def test_cost_budget_stops_before_calling_the_llm():
+    tools = FakeTools()
+    llm = FakeLLM([])
+    state = triaged(tools, usage={"cost_usd": 0.3})
+    update = run(g.investigate(state, llm, tools.toolbox, settings(cost_budget_usd=0.25)))
+    assert update == {"stop_reason": "cost budget reached ($0.3000 of $0.25)"}
+    assert llm.seen == []
+    # 0 means no cost limit
+    update = run(g.investigate(state, FakeLLM([ai_text("DONE")]), tools.toolbox,
+                               settings(cost_budget_usd=0)))
+    assert update["stop_reason"] == "agent finished"
+
+
+def test_time_limit_counts_from_the_start_of_the_run():
+    from datetime import UTC, datetime
+    state = {"started_at": "2026-12-15T10:00:00Z"}
+    now = datetime(2026, 12, 15, 10, 21, tzinfo=UTC)
+    assert g.limit_reached(state, settings(max_minutes=20), now) == "time limit reached (21 of 20 min)"
+    assert g.limit_reached(state, settings(max_minutes=30), now) is None
+    assert g.limit_reached(state, settings(max_minutes=0), now) is None
+
+
+def test_investigate_adds_usage_and_cost_for_a_priced_model():
+    tools = FakeTools()
+    reply = ai_call("get_service_health")
+    reply.usage_metadata = {"input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100,
+                            "input_token_details": {"cache_read": 400}}
+    update = run(g.investigate(triaged(tools), FakeLLM([reply]), tools.toolbox,
+                               settings(model="ollama:qwen3:8b")))
+    assert update["usage"] == {"llm_calls": 1, "input": 600, "cached": 400, "output": 100,
+                               "cost_usd": 0.0}
+
+
+def test_near_repeat_with_only_the_window_changed_is_refused():
+    tools = FakeTools()
+    state = triaged(tools)
+    for i, minutes in enumerate((30, 60, 90)):
+        state = apply(state, {"messages": [ai_call("query_metrics", "guess", f"c{i}",
+                                                   service="svc-a", minutes=minutes)]})
+        update = run(g.act(state, tools.toolbox, settings()))
+        state = apply(state, update)
+    assert len(tools.calls) == 2 + 2   # 30 and 60 ran; 90 refused
+    assert update["messages"][0].content.startswith(
+        "Refused: already looked at this 2 times with only the time window changed")
+    assert state["counters"]["near_repeats_refused"] == 1
+
+
+def test_repeating_refused_calls_stops_the_investigation():
+    tools = FakeTools()
+    state = triaged(tools)
+    for i in range(3):
+        state = apply(state, {"messages": [ai_call("get_recent_changes", "again", f"c{i}")]})
+        state = apply(state, run(g.act(state, tools.toolbox, settings(max_repeats=3))))
+    assert state["stop_reason"] == ("stopped: the agent kept asking for calls it had already made "
+                                    "(3 refused)")
+    assert g.after_act(state) == "conclude"

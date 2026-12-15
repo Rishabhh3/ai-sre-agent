@@ -2,7 +2,8 @@
 
     propose_fix -> approval (interrupt) -> apply_fix -> verify
 
-Only apply_fix calls action tools.
+Only apply_fix calls action tools. With Settings.dry_run it calls none and
+records what it would have done.
 """
 import json
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,8 @@ from agent.state import ProposedAction, State, bump
 
 NO_FIX_CAUSES = ("INCONCLUSIVE", "NO PROBLEM FOUND")
 APPROVE_WORDS = {"approve", "approved", "yes", "y"}
+SERVICE_ACTIONS = ("restart_service", "scale_service", "clear_disk")
+DONE_RESULTS = ("rolled back", "restarted", "scaled", "cleared")
 GRACE_S = 60  # after a fix, give the service this long before new restarts/errors count
 
 
@@ -67,11 +70,11 @@ def validate_action(action: ProposedAction, changes: list[dict], services: list[
             return _none(f"model proposed rolling back change {action.target!r}, which is not "
                          f"a recent change; no fix proposed")
         proposal["target"] = target
-    elif action.action == "restart_service":
+    elif action.action in SERVICE_ACTIONS:
         target = str(action.target).strip().lower()
         if services and target not in services:
-            return _none(f"model proposed restarting {action.target!r}, which is not a known "
-                         f"service; no fix proposed")
+            return _none(f"model proposed {action.action}({action.target!r}), which is not a "
+                         f"known service; no fix proposed")
         proposal["target"] = target
     else:
         proposal["target"] = ""
@@ -97,11 +100,13 @@ async def propose_fix(state: State, llm, s) -> dict:
             changes=json.dumps(changes, indent=1) if changes else "(none in the last 120 min)",
             services=", ".join(services) or "(unknown)")),
     ]
-    parsed, used = await structured_call(llm, ProposedAction, messages, s, counters, "propose_fix")
+    usage = dict(state.get("usage") or {})
+    parsed, used = await structured_call(llm, ProposedAction, messages, s, counters, "propose_fix",
+                                         usage)
     proposal = (validate_action(parsed, changes, services) if parsed
                 else _none("could not get a proposal from the model; no fix proposed"))
     return {"proposed_action": proposal, "counters": counters,
-            "tokens": state.get("tokens", 0) + used}
+            "tokens": state.get("tokens", 0) + used, "usage": usage}
 
 
 def after_propose(state: State) -> str:
@@ -114,15 +119,19 @@ def approval(state: State) -> dict:
     """Pause until a person answers. Nothing before interrupt() has side effects:
     on resume this node runs again from the top."""
     answer = interrupt({
+        "alert": state.get("alert", ""),
         "finding": state["finding"],
         "proposed_action": state["proposed_action"],
     })
     if not isinstance(answer, dict):
         answer = {"decision": str(answer)}
     approved = str(answer.get("decision", "")).strip().lower() in APPROVE_WORDS
-    return {"approval": {"decision": "approved" if approved else "rejected",
-                         "approver": str(answer.get("approver") or "unknown"),
-                         "at": answer.get("at") or _now()}}
+    result = {"decision": "approved" if approved else "rejected",
+              "approver": str(answer.get("approver") or "unknown"),
+              "at": answer.get("at") or _now()}
+    if str(answer.get("comment") or "").strip():
+        result["comment"] = str(answer["comment"]).strip()[:500]
+    return {"approval": result}
 
 
 def after_approval(state: State) -> str:
@@ -131,18 +140,26 @@ def after_approval(state: State) -> str:
 
 # ---------- apply_fix ----------
 
-async def apply_fix(state: State, tools) -> dict:
-    """The only node that calls action tools."""
+def action_args(action: str, target: str) -> dict:
+    return {"change_id": int(target)} if action == "rollback_change" else {"service": target}
+
+
+async def apply_fix(state: State, tools, s=None) -> dict:
+    """The only node that calls action tools (none at all in a dry run)."""
     proposal = state["proposed_action"]
     action, target = proposal["action"], proposal["target"]
-    args = {"change_id": int(target)} if action == "rollback_change" else {"service": target}
+    args = action_args(action, target)
     at = _now()
+    if getattr(s, "dry_run", False):
+        call = f"{action}({', '.join(f'{k}={v}' for k, v in args.items())})"
+        return {"action_result": {"action": action, "target": target, "at": at, "done": False,
+                                  "dry_run": True, "result": f"dry run: would have called {call}"}}
     try:
         text, outcome = await tools.call(action, args), "ok"
     except Exception as e:  # noqa: BLE001 - recorded in the report
         text, outcome = json.dumps({"result": f"error: {e}"}), f"error: {e}"
     result = _json(text)
-    done = result.get("result") in ("rolled back", "restarted")
+    done = result.get("result") in DONE_RESULTS
     history = [*(state.get("tool_history") or []),
                {"tool": action, "args": args, "hypothesis": "", "phase": "apply_fix", "at": at,
                 "chars": len(text), "outcome": outcome}]

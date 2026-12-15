@@ -52,7 +52,7 @@ def test_proposal_sees_finding_changes_and_services():
     assert schema is ProposedAction and method == "json_schema"
     text = messages[-1].content
     assert "svc-b runs out of memory" in text and '"id": 7' in text
-    assert "Services that can be restarted: svc-a, svc-b, svc-c" in text
+    assert "Known services: svc-a, svc-b, svc-c" in text
 
 
 def test_proposal_naming_an_unknown_change_or_service_becomes_none():
@@ -161,6 +161,53 @@ def test_failed_action_skips_verify():
     update = run(r.apply_fix(state, tools.toolbox))
     assert update["action_result"]["done"] is False
     assert r.after_apply(state | update) == "report"
+
+
+def test_scale_and_clear_disk_are_service_actions():
+    changes, services = [{"id": 7}], ["svc-a", "svc-b"]
+    for action in ("scale_service", "clear_disk"):
+        ok = r.validate_action(ProposedAction(action=action, target=" SVC-B ", reason="x"),
+                               changes, services)
+        assert (ok["action"], ok["target"]) == (action, "svc-b")
+        bad = r.validate_action(ProposedAction(action=action, target="db-9", reason="x"),
+                                changes, services)
+        assert bad["action"] == "none"
+    for action, answer in (("scale_service", "scaled"), ("clear_disk", "cleared")):
+        tools = FakeTools()
+        state = triaged_state(tools, proposed_action={"action": action, "target": "svc-b",
+                                                      "reason": "x"})
+        update = run(r.apply_fix(state, tools.toolbox, settings()))
+        assert tools.calls[-1] == (action, {"service": "svc-b"})
+        assert update["action_result"]["done"] is True and update["action_result"]["result"] == answer
+        assert r.after_apply(state | update) == "verify"
+
+
+def test_dry_run_calls_no_action_tool():
+    tools = FakeTools()
+    state = triaged_state(tools, proposed_action={"action": "rollback_change", "target": "7",
+                                                  "reason": "x"})
+    update = run(r.apply_fix(state, tools.toolbox, settings(dry_run=True)))
+    assert not any(name in ("rollback_change", "restart_service") for name, _ in tools.calls)
+    assert update["action_result"] == {
+        "action": "rollback_change", "target": "7", "at": update["action_result"]["at"],
+        "done": False, "dry_run": True, "result": "dry run: would have called rollback_change(change_id=7)"}
+    assert r.after_apply(state | update) == "report"
+    row, _ = build_report(state | update | {"approval": {"decision": "approved", "approver": "me",
+                                                         "at": "t"}})
+    assert "dry run: would have called rollback_change(change_id=7)" in row["verification"]
+
+
+def test_approval_keeps_a_comment():
+    tools = FakeTools({"get_service_health": HEALTH})
+    graph = build(tools, blamed_run_llm())
+    config = {"configurable": {"thread_id": "t-comment"}}
+    run(graph.ainvoke({"alert": "ALERT: x", "run_id": "r1"}, config))
+    request = run(graph.aget_state(config)).tasks[0].interrupts[0].value
+    assert request["alert"] == "ALERT: x" and request["proposed_action"]["action"] == "rollback_change"
+    final = run(graph.ainvoke(Command(resume={"decision": "reject", "approver": "ana",
+                                               "comment": "wait for the release owner"}), config))
+    assert final["approval"]["comment"] == "wait for the release owner"
+    assert ("rollback_change", {"change_id": 7}) not in tools.calls
 
 
 # ---------- verify ----------

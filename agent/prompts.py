@@ -60,11 +60,15 @@ CONCLUDE = ("Investigation finished. Submit your Finding now based only on the t
             "above.{hypotheses}")
 
 PROPOSE_SYSTEM = """You are an on-call engineer. An investigation produced the finding below.
-Choose ONE remediation step, or none:
+Choose ONE remediation step, or none. Prefer the least drastic step that fits the evidence:
 - rollback_change(change_id): only if a recent change to the blamed service fits the timing of
   the symptom (it happened shortly before the symptom started). target = the change id.
 - restart_service(service): only if the blamed service is stuck in a bad state and there is no
   change that explains it. target = the service name.
+- scale_service(service): only if the evidence shows the blamed service running out of memory
+  or CPU (near its limit) under real load, and no change explains it. target = the service name.
+- clear_disk(service): only if the evidence shows the blamed service's disk nearly full.
+  target = the service name.
 - none: if the evidence does not point to a safe fix. target = "".
 The reason is one line that ties the step to the evidence.
 A person must approve the step before anything is done."""
@@ -79,4 +83,4 @@ evidence:
 RECENT CHANGES (from triage)
 {changes}
 
-Services that can be restarted: {services}"""
+Known services: {services}"""

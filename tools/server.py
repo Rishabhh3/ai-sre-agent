@@ -153,5 +153,21 @@ def rollback_change(change_id: int) -> str:
     return _out(_actions.rollback_change(change_id))
 
 
+@mcp.tool()
+def scale_service(service: str, factor: float = 2.0) -> str:
+    """ACTION (changes the system; needs human approval): raise one service's memory and CPU
+    limits by `factor` (above 1, at most 2), without a restart."""
+    log.info("ACTION scale_service(%s, %s)", service, factor)
+    return _out(_actions.scale_service(service, factor))
+
+
+@mcp.tool()
+def clear_disk(service: str) -> str:
+    """ACTION (changes the system; needs human approval): delete old temp files (/tmp, /var/tmp)
+    inside one service's container."""
+    log.info("ACTION clear_disk(%s)", service)
+    return _out(_actions.clear_disk(service))
+
+
 if __name__ == "__main__":
     mcp.run()

@@ -86,7 +86,7 @@ def test_toolbox_normalize_and_text():
     assert as_text([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]) == "a\nb"
     assert box.read_only() == ["get_service_health", "get_recent_changes", "query_metrics",
                                "get_traces", "run_safe_command"]
-    assert box.actions() == ["restart_service", "rollback_change"]
+    assert box.actions() == ["restart_service", "rollback_change", "scale_service", "clear_disk"]
 
 
 # ---------- providers: Groq or a local Ollama model ----------

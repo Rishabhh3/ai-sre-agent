@@ -9,10 +9,16 @@ asks the LLM for its next step; act runs the tool calls it asked for, with the
 guards (read-only tools only, a hypothesis per call, no repeats, a call limit).
 conclude turns everything into a structured Finding. propose_fix, approval,
 apply_fix and verify are in agent/remediate.py; report in agent/report.py.
+
+Safety limits (Settings): the investigation stops at the first of a tool-call
+limit, an LLM-step limit, a token budget, a USD cost budget and a time limit, or
+when the model keeps asking for calls it already made. conclude and propose_fix
+still make their own call after a stop, so every run ends with a Finding.
 """
 import asyncio
 import json
 import os
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -21,7 +27,7 @@ from pathlib import Path
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
-from agent import prompts, remediate
+from agent import cost, prompts, remediate
 from agent.context import as_text, build_context, hypotheses_text
 from agent.llm import (
     API_ERRORS,
@@ -51,10 +57,29 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass
 class Settings:
+    model: str = ""                     # "provider:name", for pricing (agent/cost.py)
     max_tool_calls: int = 12
     token_budget: int = field(default_factory=lambda: _env_int("AGENT_TOKEN_BUDGET", 60000))
+    max_llm_steps: int = field(default_factory=lambda: _env_int("AGENT_MAX_STEPS", 30))
+    cost_budget_usd: float = field(  # 0 = no limit
+        default_factory=lambda: _env_float("AGENT_COST_BUDGET_USD", 0.25))
+    max_minutes: float = field(default_factory=lambda: _env_float("AGENT_MAX_MINUTES", 20))
+    max_near_repeats: int = 2           # same call with only the time window changed
+    max_repeats: int = 3                # refused repeats before the investigation is stopped
+    dry_run: bool = field(default_factory=lambda: _env_bool("AGENT_DRY_RUN"))
     max_nudges: int = 2
     max_invalid_replies: int = 3
     conclude_retries: int = 2           # extra attempts after the first
@@ -81,6 +106,37 @@ def call_key(tool: str, args: dict) -> str:
 
 def _short(error: Exception, limit: int = 300) -> str:
     return " ".join(str(error).split())[:limit]
+
+
+WINDOW_ARGS = ("minutes", "limit", "since_minutes")
+
+
+def near_key(tool: str, args: dict) -> str:
+    """The call without its time window: two calls with the same near key look at the same thing."""
+    return call_key(tool, {k: v for k, v in args.items() if k not in WINDOW_ARGS})
+
+
+def _parse_utc(iso: str) -> datetime:
+    return datetime.strptime(iso[:20], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def limit_reached(state: State, s: Settings, now: datetime | None = None) -> str | None:
+    """Why the investigation must stop before another LLM call, or None."""
+    tokens = state.get("tokens", 0)
+    if tokens >= s.token_budget:
+        return f"token budget reached ({tokens} of {s.token_budget})"
+    steps = state.get("steps", 0)
+    if steps >= s.max_llm_steps:
+        return f"step limit reached ({steps} of {s.max_llm_steps} LLM steps)"
+    spent = (state.get("usage") or {}).get("cost_usd", 0.0)
+    if s.cost_budget_usd > 0 and spent >= s.cost_budget_usd:
+        return f"cost budget reached (${spent:.4f} of ${s.cost_budget_usd:.2f})"
+    started = state.get("started_at")
+    if started and s.max_minutes > 0:
+        minutes = ((now or datetime.now(UTC)) - _parse_utc(started)).total_seconds() / 60
+        if minutes >= s.max_minutes:
+            return f"time limit reached ({minutes:.0f} of {s.max_minutes:g} min)"
+    return None
 
 
 # ---------- triage ----------
@@ -119,8 +175,9 @@ async def triage(state: State, tools: Toolbox, s: Settings) -> dict:
 async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
     """One LLM step: it either asks for tool calls or gives its conclusion."""
     counters, tokens = bump(state), state.get("tokens", 0)
-    if tokens >= s.token_budget:
-        return {"stop_reason": f"token budget reached ({tokens} of {s.token_budget})"}
+    limit = limit_reached(state, s)
+    if limit:
+        return {"stop_reason": limit}
 
     def on_retry(wait: float) -> None:
         counters["retries_429"] += 1
@@ -152,6 +209,7 @@ async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
         used = (ai.usage_metadata or {}).get("input_tokens")
         s.log(f"[warning: prompt used {used} tokens, close to the {s.context_limit}-token context]")
     update["tokens"] = tokens + tokens_of(ai)
+    update["usage"] = cost.add(state.get("usage"), ai, s.model)
     if ai.tool_calls:
         return update | {"messages": [ai]}
     if is_empty(ai):
@@ -203,6 +261,7 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
     history = list(state.get("tool_history") or [])
     hypotheses = [dict(h, evidence=list(h["evidence"])) for h in state.get("hypotheses") or []]
     seen = {call_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok"}
+    looked = Counter(near_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok")
     made = sum(1 for r in history if r["phase"] == "investigate" and not r["outcome"].startswith("refused"))
     replies = []
 
@@ -233,6 +292,10 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
         elif call_key(name, norm) in seen:
             counters["repeats_refused"] += 1
             refusal = "already called with these arguments (the result is above). Try something else"
+        elif looked[near_key(name, norm)] >= s.max_near_repeats:
+            counters["near_repeats_refused"] += 1
+            refusal = (f"already looked at this {looked[near_key(name, norm)]} times with only the "
+                       f"time window changed. Try something else")
         elif made >= s.max_tool_calls:
             refusal = f"tool-call limit ({s.max_tool_calls}) reached. Give your conclusion now"
 
@@ -246,6 +309,7 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
                 text, outcome = f"error: {_short(e)}", f"error: {_short(e, 100)}"
             made += 1
             seen.add(call_key(name, norm))
+            looked[near_key(name, norm)] += 1
             _note_hypothesis(hypotheses, hypothesis)
             record |= {"args": norm, "chars": len(text), "outcome": outcome}
         history.append(record)
@@ -253,8 +317,12 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
 
     update = {"messages": replies, "tool_history": history, "hypotheses": hypotheses,
               "counters": counters}
+    repeated = counters["repeats_refused"] + counters["near_repeats_refused"]
     if made >= s.max_tool_calls:
         update["stop_reason"] = f"tool-call limit reached ({s.max_tool_calls})"
+    elif repeated >= s.max_repeats:
+        update["stop_reason"] = (f"stopped: the agent kept asking for calls it had already made "
+                                 f"({repeated} refused)")
     return update
 
 
@@ -265,8 +333,9 @@ def after_act(state: State) -> str:
 # ---------- conclude ----------
 
 async def structured_call(llm, schema, messages, s: Settings, counters: dict,
-                          label: str) -> tuple[object | None, int]:
-    """Phase-2 style: ask for `schema`, retrying; returns (parsed or None, tokens used)."""
+                          label: str, usage: dict | None = None) -> tuple[object | None, int]:
+    """Phase-2 style: ask for `schema`, retrying; returns (parsed or None, tokens used).
+    `usage` (agent/cost.py), if given, is updated in place with every reply."""
     structured = llm.with_structured_output(schema, method=s.structured_method, include_raw=True)
 
     def on_retry(wait: float) -> None:
@@ -286,6 +355,8 @@ async def structured_call(llm, schema, messages, s: Settings, counters: dict,
             s.log(f"[{label} attempt {attempt} failed: {_short(e, 200)}]")
             continue
         tokens += tokens_of(out.get("raw"))
+        if usage is not None:
+            usage.update(cost.add(usage, out.get("raw"), s.model))
         parsed = out.get("parsed")
         if parsed is not None and (not isinstance(parsed, Finding) or parsed.likely_cause.strip()):
             return parsed, tokens
@@ -317,11 +388,13 @@ async def conclude(state: State, llm, s: Settings) -> dict:
     hypotheses = state.get("hypotheses") or []
     listed = f"\nYour hypotheses:\n{hypotheses_text(hypotheses)}" if hypotheses else ""
     prompt = [*transcript(context), HumanMessage(prompts.CONCLUDE.format(hypotheses=listed))]
-    finding, used = await structured_call(llm, Finding, prompt, s, counters, "conclude")
+    usage = cost.new_usage() | dict(state.get("usage") or {})
+    finding, used = await structured_call(llm, Finding, prompt, s, counters, "conclude", usage)
     out = (finding or FALLBACK_FINDING).model_dump()
     if out["service"].strip().lower() != "none":
         out["service"] = _canonical_service(out["service"], remediate.known_services(state))
-    return {"finding": out, "tokens": state.get("tokens", 0) + used, "counters": counters}
+    return {"finding": out, "tokens": state.get("tokens", 0) + used, "counters": counters,
+            "usage": usage}
 
 
 # ---------- the graph ----------
@@ -345,7 +418,7 @@ def build_graph(llm, tools: Toolbox, settings: Settings | None = None, checkpoin
         return await remediate.propose_fix(state, llm, s)
 
     async def apply_fix_node(state: State) -> dict:
-        return await remediate.apply_fix(state, tools)
+        return await remediate.apply_fix(state, tools, s)
 
     async def verify_node(state: State) -> dict:
         return await remediate.verify(state, tools, s)
