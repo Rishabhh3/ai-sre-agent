@@ -70,3 +70,38 @@ def test_graph_nodes_are_traced_and_masked(exported):
     assert "thread-7" in text                      # session id
     assert "paymentFailure" not in text            # masked before export
     assert trace.handler.last_trace_id
+
+
+class _Client:
+    def __init__(self, fail=False):
+        self.scores, self.fail = [], fail
+
+    def get_trace_url(self, trace_id):
+        return f"https://lf.example/project/p1/traces/{trace_id}"
+
+    def create_score(self, **kw):
+        if self.fail:
+            raise RuntimeError("langfuse down")
+        self.scores.append(kw)
+
+
+class _Handler:
+    last_trace_id = "abc123"
+
+
+def test_session_url_and_cost_score():
+    client = _Client()
+    t = tracing.Tracing(True, {}, _Handler(), client)
+    assert t.session_url("week2 t4/x") == "https://lf.example/project/p1/sessions/week2%20t4%2Fx"
+    t.score_run("th-1", {"cost_usd": 0.0114, "llm_calls": 7, "input": 10, "cached": 20, "output": 5},
+                "agent finished")
+    cost, stop = client.scores
+    assert cost["name"] == "cost_usd" and cost["value"] == 0.0114 and cost["session_id"] == "th-1"
+    assert "7 LLM calls" in cost["comment"]
+    assert stop == {"name": "stop_reason", "value": "agent finished", "session_id": "th-1",
+                    "data_type": "CATEGORICAL"}
+
+
+def test_scoring_never_breaks_a_run():
+    tracing.Tracing(True, {}, _Handler(), _Client(fail=True)).score_run("th", {}, None)
+    assert tracing.Tracing().session_url("th") is None  # tracing off

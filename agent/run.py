@@ -282,6 +282,9 @@ async def main(argv=None) -> dict:
     record["resumed"] = resumed
     record["model_options"] = options
     record["trace_url"] = trace.trace_url()
+    record["session_url"] = trace.session_url(thread_id)
+    trace.score_run(thread_id, record.get("usage") or {}, state.get("stop_reason"))
+    trace.flush()
     record["memory"] = memory.result() | ({"ollama_loaded": loaded} if loaded else {})
     append_run(record)
     c = record["counters"]
@@ -300,6 +303,8 @@ async def main(argv=None) -> dict:
           f"stop: {state.get('stop_reason')} ---")
     if record["trace_url"]:
         print(f"--- trace: {record['trace_url']} ---")
+    if record["session_url"]:
+        print(f"--- session (all traces of this run): {record['session_url']} ---")
     if mem.get("available"):
         print(f"--- memory: peak pressure {mem['peak_pressure']} | lowest free {mem['min_free_pct']}% | "
               f"max swap used {mem['max_swap_used_mb']} MB | swapouts {mem.get('swapouts_during_run')} ---")

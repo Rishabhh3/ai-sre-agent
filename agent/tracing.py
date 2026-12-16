@@ -17,6 +17,7 @@ import logging
 import os
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 from tools.scrub import redact_flag_names
 
@@ -59,6 +60,31 @@ class Tracing:
         except Exception as e:  # noqa: BLE001 - tracing must never break a run
             log.warning("could not build the Langfuse trace URL: %s", e)
             return None
+
+    def session_url(self, thread_id: str) -> str | None:
+        """The run's Langfuse session: every trace of the run (before and after an approval)."""
+        url = self.trace_url()
+        if not url or "/traces/" not in url:
+            return None
+        return url.rsplit("/traces/", 1)[0] + "/sessions/" + quote(thread_id, safe="")
+
+    def score_run(self, thread_id: str, usage: dict, stop_reason: str | None) -> None:
+        """The run's cost as a session score. Langfuse has no price for every model (and
+        none for DeepSeek's peak/off-peak hours), so agent/cost.py's number is sent."""
+        if not self.enabled:
+            return
+        try:
+            self.client.create_score(
+                name="cost_usd", value=float(usage.get("cost_usd", 0.0)), session_id=thread_id,
+                data_type="NUMERIC",
+                comment=(f"agent/cost.py: {usage.get('llm_calls', 0)} LLM calls, "
+                         f"{usage.get('input', 0)} input + {usage.get('cached', 0)} cached + "
+                         f"{usage.get('output', 0)} output tokens"))
+            if stop_reason:
+                self.client.create_score(name="stop_reason", value=stop_reason[:200],
+                                         session_id=thread_id, data_type="CATEGORICAL")
+        except Exception as e:  # noqa: BLE001 - tracing must never break a run
+            log.warning("could not send the run's scores to Langfuse: %s", e)
 
     def flush(self) -> None:
         if not self.enabled:
