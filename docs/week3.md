@@ -117,7 +117,9 @@ Tracing is off until `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set in 
 - Each LLM call has its full prompt, the reply, the reasoning (when the model returns it) and the token counts.
 - Each tool call has its arguments, including the hypothesis it checks.
 - All traces of a run share one session: the thread id. A run that pauses for approval adds a second trace when it resumes.
-- The trace URL is printed at the end of the run and saved in the run log.
+- The trace URL and the session URL (all of the run's traces) are printed at the end of the run and saved in the run log.
+- The run's cost from `agent/cost.py` is a session score, `cost_usd`, with `stop_reason` beside it. Langfuse has no price for deepseek-v4-pro, or for its peak hours, so its own cost column stays empty.
+- Reading traces through the API: Langfuse Cloud removed the old `/api/public/traces` and `/scores` endpoints on 2026-11-16. Use `GET /api/public/v2/observations` (rows carry `traceId` and `sessionId`) and `GET /api/public/v3/scores`.
 - Flag names are masked before anything is sent. The agent never reads traces.
 
 **Where to run Langfuse**
@@ -141,15 +143,21 @@ uv run python -m agent.reports show 12
 
 The web page lists recent reports and renders them (`/reports/<id>`, raw Markdown at `/reports/<id>.md`).
 
-## Live runs to do when the model is free
+## Live checks (16 Dec 2026, deepseek-v4-pro)
 
-1. `uv run pytest -q` and `uv run ruff check .`
-2. **Langfuse:** put the keys in `.env`, then run Test 1. Open the printed trace URL and check that nodes, LLM calls and MCP tool calls all appear. Tool spans are the part the unit test can't cover, because the fakes are not LangChain tools.
-3. **Web approval:** start `python -m agent.web` in another terminal, then run `python -m scenarios.week2 4 --approval web`. Approve on the page, then check that the rollback is applied and that the report shows your name and comment.
-4. **Rejection:** the same test, rejected. Check that nothing is applied and that the report says so. The runner's cleanup still turns the fault off.
-5. **Dry run:** `AGENT_DRY_RUN=1` with Test 4. The report should say "dry run: would have called rollback_change(...)". Nothing changes.
-6. **Crash resume:** start Test 2's alert by hand with `--thread-id x` and press Ctrl-C mid-investigation. Then run `agent.run --thread-id x` and check that it continues instead of starting over.
-7. **Limits:** `AGENT_MAX_STEPS=3` (and, separately, `AGENT_COST_BUDGET_USD=0.001`). The run should stop early, conclude, and give the reason in the report.
-8. `python -m agent.reports show latest` after each run.
+| # | Check | How | Result |
+|---|---|---|---|
+| 1 | Unit tests, lint | `uv run pytest -q`, `uv run ruff check .` | 279 passed, clean |
+| 2 | Langfuse | the runs below with keys set | ✅ The investigation trace holds every node, 7–8 LLM generations (model, input, cached and output tokens) and every MCP tool call. A run paused for approval adds a second trace to the same session (apply_fix, `rollback_change`, verification polls, report). No flag text reached Langfuse. Added after the check: cost and stop-reason scores, and the session link. |
+| 3 | Web approval | Test 4 with `--approval web`, approved on the page with a comment | ✅ The agent paused (request #20) and the page showed it. After approval, `rollback_change` was applied and payment recovered in 300 s. Report #29 shows "approved by live-check" and the comment. Graded PASS. |
+| 4 | Rejection | Test 3 with `--approval web`, rejected on the page | ✅ Nothing applied. Report #27: "not verified: the action was rejected", with the comment in the timeline and the follow-up "decide on a fix by hand". Cleanup turned the fault off. |
+| 5 | Dry run | Test 2 with `AGENT_DRY_RUN=1` | ✅ "dry run: would have called rollback_change(change_id=324)". Nothing changed. Report #28 says so. |
+| 6 | Crash resume | run killed with SIGKILL after 9 tool results, then `agent.run --thread-id <id>` | ✅ "RESUMING thread … at: investigate". The 6 tool calls already made were kept, not rerun, and the run finished in 10 s. (Ctrl-C could not be sent: a background job ignores SIGINT. SIGKILL is the harsher test.) |
+| 7 | Limits | `AGENT_MAX_STEPS=3`, then `AGENT_COST_BUDGET_USD=0.001` | ✅ "step limit reached (3 of 3 LLM steps)" and "cost budget reached ($0.0014 of $0.001)". Both concluded and wrote a report. **Bug found and fixed:** the cost-limited run, after only 2 tool calls, had proposed a restart, which the auto-approved run applied. Now no fix is proposed after an early stop (see Safety limits). Rechecked live. |
+| 8 | Reports | `python -m agent.reports`, `show latest`, `/reports/<id>` | ✅ List, show and the web page (rendered and `.md`) all read from Postgres. |
+
+**Found on the way**
+- Back-to-back runs of the same fault mislead the agent. The previous run's errors are still in its 15-minute trace window and 30-minute metric window, so they look older than the new change. The test runner's preflight now waits until no shop service has had an abnormal error rate for 20 minutes.
+- Grades of FAIL for checks 4 and 5 are expected: the Week 2 grade also asks for "fix applied" and "recovered".
 
 `scale_service` and `clear_disk` have no demo fault that needs them. They are tested with fakes, and checked live only read-only: the scale plan and temp-folder sizes for `ad`, `recommendation` and `checkout`.
