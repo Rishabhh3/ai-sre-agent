@@ -87,7 +87,9 @@ If it was waiting for approval, it asks again. In web mode it picks up the same 
 
 ## Safety limits
 
-The investigation stops at the first limit reached. `conclude` and `propose_fix` still make their one call each, so every run ends with a Finding and a report. The reason for the stop goes into the report and the run log.
+The investigation stops at the first limit reached. `conclude` still makes its one call, so every run ends with a Finding and a report. The reason for the stop goes into the report and the run log.
+
+**After an early stop, no fix is proposed.** That covers a limit, a loop, an empty answer or an API error. The finding may be right, but it hasn't been checked enough to act on, so the report hands it to a person. `propose_fix` makes no model call in that case. (Found in the live check: a run stopped by a $0.001 budget after 2 tool calls proposed restarting a service, and the auto-approved test run applied it.)
 
 | Limit | Setting | Default |
 |---|---|---|

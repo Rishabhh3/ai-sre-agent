@@ -15,6 +15,7 @@ from agent import prompts
 from agent.state import ProposedAction, State, bump
 
 NO_FIX_CAUSES = ("INCONCLUSIVE", "NO PROBLEM FOUND")
+FINISHED = "agent finished"  # the only stop_reason after which a fix may be proposed
 APPROVE_WORDS = {"approve", "approved", "yes", "y"}
 SERVICE_ACTIONS = ("restart_service", "scale_service", "clear_disk")
 DONE_RESULTS = ("rolled back", "restarted", "scaled", "cleared")
@@ -88,6 +89,12 @@ async def propose_fix(state: State, llm, s) -> dict:
     if needs_no_fix(finding):
         return {"proposed_action": _none(f"no fix proposed: the finding is "
                                          f"{finding['likely_cause'].strip()[:80]}")}
+    stop = state.get("stop_reason")
+    if stop and stop != FINISHED:
+        # A limit, a loop or an API error cut the investigation short: its finding may be
+        # right, but it is not checked enough to act on. A person takes it from here.
+        return {"proposed_action": _none(f"no fix proposed: the investigation was stopped "
+                                         f"early ({stop}); a person should review the finding")}
     counters = bump(state)
     changes = triage_changes(state)
     services = known_services(state)

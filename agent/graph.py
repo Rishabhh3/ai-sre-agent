@@ -132,7 +132,7 @@ def limit_reached(state: State, s: Settings, now: datetime | None = None) -> str
         return f"step limit reached ({steps} of {s.max_llm_steps} LLM steps)"
     spent = (state.get("usage") or {}).get("cost_usd", 0.0)
     if s.cost_budget_usd > 0 and spent >= s.cost_budget_usd:
-        return f"cost budget reached (${spent:.4f} of ${s.cost_budget_usd:.2f})"
+        return f"cost budget reached (${spent:.4f} of ${s.cost_budget_usd:g})"
     started = state.get("started_at")
     if started and s.max_minutes > 0:
         minutes = ((now or datetime.now(UTC)) - _parse_utc(started)).total_seconds() / 60

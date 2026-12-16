@@ -42,6 +42,16 @@ def test_no_fix_for_inconclusive_or_no_problem():
     assert llm.structured_seen == []  # the LLM is not asked
 
 
+def test_no_fix_after_an_investigation_stopped_early():
+    tools = FakeTools()
+    llm = FakeLLM()
+    state = triaged_state(tools, stop_reason="cost budget reached ($0.0011 of $0.001)")
+    update = run(r.propose_fix(state, llm, settings()))
+    assert update["proposed_action"]["action"] == "none"
+    assert "stopped early (cost budget reached" in update["proposed_action"]["reason"]
+    assert llm.structured_seen == []  # no more model calls either
+
+
 def test_proposal_sees_finding_changes_and_services():
     tools = FakeTools({"get_service_health": HEALTH})
     llm = FakeLLM(structured=[ROLLBACK])
