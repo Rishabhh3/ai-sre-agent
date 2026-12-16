@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from tools import changelog, flags
+from tools import changelog, flags, metrics
 from tools.prometheus import instant_query
 from tools.scrub import FLAG_TEXT
 from tools.service_health import get_service_health
@@ -166,9 +166,23 @@ def caffeinate_running() -> tuple[bool, str]:
     return out.returncode == 0, "running" if out.returncode == 0 else "not running"
 
 
+QUIET_MINUTES = 20  # the agent's traces cover 15 min and its metrics 30: a previous test's
+                    # errors in that window would look like part of the next incident
+
+
+def no_recent_errors(minutes: int = QUIET_MINUTES) -> tuple[bool, str]:
+    """No shop service had an abnormal error rate in the last `minutes`."""
+    lines = [line for line in metrics.query_metrics(None, "error_rate", minutes).get("abnormal", [])
+             if line.split(" ", 1)[0] not in MONITORING]
+    if lines:
+        return False, f"errors in the last {minutes} min: " + "; ".join(lines)[:400]
+    return True, f"no abnormal error rate in the last {minutes} min"
+
+
 def preflight(log: Callable[[str], None] = print) -> dict[str, tuple[bool, str]]:
     checks = {"orders flowing": orders_flowing, "flags all off": flags_all_off,
-              "services normal": healthy_now, "caffeinate": caffeinate_running}
+              "services normal": healthy_now, "no recent errors": no_recent_errors,
+              "caffeinate": caffeinate_running}
     results = {}
     for name, check in checks.items():
         try:
