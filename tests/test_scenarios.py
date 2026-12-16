@@ -202,3 +202,13 @@ def test_remove_changes_after_keeps_a_copy(monkeypatch, tmp_path):
     assert [r["id"] for r in rows] == [5]
     assert len(keep.read_text().splitlines()) == 2
     assert helpers.remove_changes_after(5, keep) == []
+
+
+def test_recent_errors_block_the_next_test(monkeypatch):
+    from tools import metrics
+    out = {"abnormal": ["jaeger error_rate: now 5 %", "payment error_rate: now 100 %"]}
+    monkeypatch.setattr(metrics, "query_metrics", lambda service, metric, minutes: out)
+    ok, detail = helpers.no_recent_errors()
+    assert not ok and "payment" in detail
+    out["abnormal"] = ["jaeger error_rate: now 5 %"]  # the monitoring stack does not count
+    assert helpers.no_recent_errors()[0]
