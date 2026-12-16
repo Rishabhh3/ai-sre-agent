@@ -1,8 +1,7 @@
-# Week 3: safe and production-like
+# Architecture: approvals, saved progress, safety limits, tracing and reports
 
 The incident graph, with its fix tools, approval step, saved progress, safety limits, tracing and reports.
-The code is finished and unit-tested (fake LLM, fake tools).
-The live runs are listed at the end; they wait until the model is free.
+Unit-tested with a fake LLM and fake tools, and checked live on the demo (results at the end).
 
 ## The graph
 
@@ -36,7 +35,7 @@ Generated from the compiled graph with `get_graph().draw_mermaid()`. Dotted edge
 | propose fix | `propose_fix` | One action or none, checked against the known services and changes |
 | wait for approval | `approval` | The graph pauses (LangGraph `interrupt`) until a person answers |
 | apply fix | `apply_fix` | The only node that may call an action tool. Calls none in a dry run. |
-| check recovery | `verify` | Polls health, metrics and traces of the blamed service, for up to 5 min |
+| check recovery | `verify` | Polls health, metrics and traces of the blamed service, every 60 s for up to 15 min |
 | write report | `report` | Markdown file plus a Postgres row that holds the full Markdown |
 
 ## Fix tools (all need approval)
@@ -58,7 +57,7 @@ Every action is written to the change log as `ai-sre-agent`. The agent may not r
 uv run python -m agent.run "ALERT: ..."                    # cli: answer y/N at the prompt
 uv run python -m agent.web                                 # page at http://127.0.0.1:8765
 uv run python -m agent.run "ALERT: ..." --approval web     # the run waits for the page
-uv run python -m scenarios.week2 2 --approval web          # a fault test, approved on the page
+uv run python -m scenarios.evaluate 2 --approval web          # a fault test, approved on the page
 ```
 
 **Web mode**
@@ -158,6 +157,6 @@ The web page lists recent reports and renders them (`/reports/<id>`, raw Markdow
 
 **Found on the way**
 - Back-to-back runs of the same fault mislead the agent. The previous run's errors are still in its 15-minute trace window and 30-minute metric window, so they look older than the new change. The test runner's preflight now waits until no shop service has had an abnormal error rate for 20 minutes.
-- Grades of FAIL for checks 4 and 5 are expected: the Week 2 grade also asks for "fix applied" and "recovered".
+- Grades of FAIL for checks 4 and 5 are expected: the test grade also asks for "fix applied" and "recovered".
 
 `scale_service` and `clear_disk` have no demo fault that needs them. They are tested with fakes, and checked live only read-only: the scale plan and temp-folder sizes for `ad`, `recommendation` and `checkout`.

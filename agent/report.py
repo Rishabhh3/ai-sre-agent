@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS reports (
     markdown_path TEXT
 )"""
 
-# Columns added in week 3 (existing tables get them on the next save).
+# Columns added after the first release (existing tables get them on the next save).
 MIGRATE_SQL = """
 ALTER TABLE reports
     ADD COLUMN IF NOT EXISTS thread_id   TEXT,

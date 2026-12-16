@@ -1,7 +1,7 @@
-# Week 2: LangGraph agent, end-to-end tests
+# Evaluation: end-to-end incident tests
 
 Four tests on the OpenTelemetry Demo (Astronomy Shop), run one at a time by
-`scenarios/week2.py`. Each test does the following:
+`scenarios/evaluate.py`. Each test does the following:
 
 1. checks the shop is healthy (preflight);
 2. injects a fault and records a matching change in the change log;
@@ -14,8 +14,8 @@ Four tests on the OpenTelemetry Demo (Astronomy Shop), run one at a time by
 
 - Model: `deepseek:deepseek-v4-pro`, thinking off.
 - Dates: 15–16 Dec 2026.
-- Raw output: `results/week2/test<N>-deepseek-v4-pro-think-off.txt`.
-- One summary line per attempt: `results/week2/summary.jsonl`.
+- Raw output: `results/evaluation/test<N>-deepseek-v4-pro-think-off.txt`.
+- One summary line per attempt: `results/evaluation/summary.jsonl`.
 - Reports: `reports/` and the `incident_reports` table.
 
 **Result: all four tests pass**, in the second round, after the fixes listed below.
@@ -52,7 +52,7 @@ No preflight override was used in the final round.
   - the verification polls, 3 per poll.
 - Tests 3 and 4 ran in DeepSeek's peak-price hours (01–04 UTC).
 
-**The grade (`grade()` in `scenarios/week2.py`) checks these points:**
+**The grade (`grade()` in `scenarios/evaluate.py`) checks these points:**
 
 - Every test: the investigation was not cut short by an API error.
 - Test 1: no problem reported, and no fix proposed.
@@ -135,7 +135,7 @@ Every fix is general. No service, fault or flag is named in the prompts or tools
 9. **Earlier test runs polluted the change log** (second round, Test 3, third try).
    - The log held repeated "ad service v1.8 deployed" rows and rollbacks from earlier tries, including one deploy never rolled back.
    - The agent concluded the problem "persists across rollback" and proposed a restart, which can't fix the fault.
-   - *Fix (runner):* cleanup deletes the change-log rows the test made, after copying them to `results/week2/changes_removed.jsonl`.
+   - *Fix (runner):* cleanup deletes the change-log rows the test made, after copying them to `results/evaluation/changes_removed.jsonl`.
 
 10. **DeepSeek outages** (second round, Test 3, second and fourth tries).
     - Timeouts and connection errors lasted 5–15 minutes, longer than the retries cover.
@@ -163,6 +163,6 @@ Every fix is general. No service, fault or flag is named in the prompts or tools
 ## How to rerun
 
 ```
-uv run python -m scenarios.week2 <1-4>    # one test; add --force to skip a failed preflight
+uv run python -m scenarios.evaluate <1-4>    # one test; add --force to skip a failed preflight
 uv run python -m tools.baseline --minutes 60   # recapture the baseline in a quiet hour
 ```

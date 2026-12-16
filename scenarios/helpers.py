@@ -40,7 +40,7 @@ def record_change(service: str, description: str, kind: str = "deploy",
     return changelog.record_change(service, kind, description, changed_by, hidden_ref)
 
 
-REMOVED_CHANGES = Path("results/week2/changes_removed.jsonl")
+REMOVED_CHANGES = Path("results/evaluation/changes_removed.jsonl")
 
 
 def last_change_id() -> int:

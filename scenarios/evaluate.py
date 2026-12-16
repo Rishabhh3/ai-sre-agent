@@ -1,12 +1,12 @@
-"""Week 2 end-to-end tests: inject a fault, check it is visible, run the agent, clean up.
+"""End-to-end incident tests: inject a fault, check it is visible, run the agent, clean up.
 
-    AGENT_MODEL=ollama:qwen3:8b AGENT_THINKING=on uv run python -m scenarios.week2 <test number> [--force]
-    uv run python -m scenarios.week2 <test number> --approval web   # approve on the web page
+    AGENT_MODEL=ollama:qwen3:8b AGENT_THINKING=on uv run python -m scenarios.evaluate <test number> [--force]
+    uv run python -m scenarios.evaluate <test number> --approval web   # approve on the web page
 
 One test at a time (the shop, and a local model's memory, are shared). The agent's full
-output is saved to results/week2/test<N>-<model label>.txt; a summary line, with the
+output is saved to results/evaluation/test<N>-<model label>.txt; a summary line, with the
 agent's run record (tokens, tool calls, memory pressure) and how the shop looked during
-the run, goes to results/week2/summary.jsonl.
+the run, goes to results/evaluation/summary.jsonl.
 """
 import argparse
 import json
@@ -36,7 +36,7 @@ from tools import flags
 from tools.metrics import query_metrics
 from tools.service_health import get_service_health
 
-RESULTS = Path("results/week2")
+RESULTS = Path("results/evaluation")
 MIN_BALANCE_USD = 0.0  # a paid model's credit: no test starts once it is used up
 SETTLE_S = 150  # the symptom must last this long before the agent starts (an alert's "for:")
 
@@ -230,7 +230,7 @@ def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
             return summary
 
     label = model_label()
-    thread_id = f"week2-t{number}-{label}-{int(time.time())}"
+    thread_id = f"eval-t{number}-{label}-{int(time.time())}"
     out_path = RESULTS / f"test{number}-{label}.txt"
     code, seconds = run_agent(s.alert, out_path, thread_id, approval)
     summary |= {"model": model_id(), "model_options": model_options(), "thread_id": thread_id,
