@@ -113,7 +113,7 @@ def cleanup(case: Case, changes_after: int, log=print) -> dict:
     if case.flag:
         done["flag_was"] = flags.current_variant(case.flag[0])
         if done["flag_was"] != "off":
-            set_flag(case.flag[0], "off")
+            set_flag(case.flag[0], "off", confirm_timeout_s=90)
         for service in case.restart_after:
             subprocess.run(["docker", "restart", service], stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=180, check=False)
@@ -159,7 +159,7 @@ async def record_case(case: Case, log=print) -> dict:
     try:
         row["change_ids"] = log_changes(case)
         if case.flag:
-            set_flag(*case.flag)
+            set_flag(*case.flag, confirm_timeout_s=90)
             row["fault_on_at"] = utc_now()
             ok, detail, waited = wait_for_lasting_symptom(
                 visible(case.symptom_services), case.symptom_timeout_s, SETTLE_S, log=log)
