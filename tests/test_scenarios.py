@@ -1,6 +1,6 @@
 import pytest
 
-from scenarios import helpers, week2
+from scenarios import evaluate, helpers
 
 
 def test_record_change_refuses_flag_text(monkeypatch):
@@ -33,72 +33,72 @@ def test_failing_check_counts_as_not_yet():
 
 
 def test_change_texts_and_alerts_never_mention_flags():
-    for s in week2.SCENARIOS.values():
+    for s in evaluate.SCENARIOS.values():
         assert not helpers.FLAG_TEXT.search(s.alert)
         if s.change:
             assert not helpers.FLAG_TEXT.search(s.change[1])
 
 
 def test_unfair_when_symptom_never_shows(monkeypatch, tmp_path):
-    monkeypatch.setattr(week2, "RESULTS", tmp_path)
-    monkeypatch.setattr(week2, "preflight", lambda: {"x": (True, "ok")})
-    monkeypatch.setattr(week2, "set_flag", lambda *a: "off")
-    monkeypatch.setattr(week2, "record_change", lambda *a, **k: 9)
-    monkeypatch.setattr(week2, "wait_for_lasting_symptom",
+    monkeypatch.setattr(evaluate, "RESULTS", tmp_path)
+    monkeypatch.setattr(evaluate, "preflight", lambda: {"x": (True, "ok")})
+    monkeypatch.setattr(evaluate, "set_flag", lambda *a: "off")
+    monkeypatch.setattr(evaluate, "record_change", lambda *a, **k: 9)
+    monkeypatch.setattr(evaluate, "wait_for_lasting_symptom",
                         lambda check, timeout, settle: (False, "normal", 300.0))
-    monkeypatch.setattr(week2, "last_change_id", lambda: 41)
-    monkeypatch.setattr(week2, "cleanup", lambda s, changes_after: {"after": changes_after})
-    monkeypatch.setattr(week2, "run_agent", lambda *a: pytest.fail("agent must not run"))
-    summary = week2.run_test(3)
+    monkeypatch.setattr(evaluate, "last_change_id", lambda: 41)
+    monkeypatch.setattr(evaluate, "cleanup", lambda s, changes_after: {"after": changes_after})
+    monkeypatch.setattr(evaluate, "run_agent", lambda *a: pytest.fail("agent must not run"))
+    summary = evaluate.run_test(3)
     assert summary["cleanup"] == {"after": 41}  # the test's own change-log rows go
     assert summary["result"] == "unfair: symptom not visible"
     assert (tmp_path / "test3.txt").read_text().startswith("unfair: symptom not visible")
 
 
 def test_model_label(monkeypatch):
-    from scenarios import week2
+    from scenarios import evaluate
 
     monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
     monkeypatch.setenv("AGENT_THINKING", "off")
-    assert week2.model_label() == "qwen3-8b-think-off"
+    assert evaluate.model_label() == "qwen3-8b-think-off"
     monkeypatch.setenv("AGENT_MODEL", "groq:openai/gpt-oss-120b")
-    assert week2.model_label() == "gpt-oss-120b"
+    assert evaluate.model_label() == "gpt-oss-120b"
 
 
 def test_nothing_to_clean_up_after_the_healthy_test():
-    from scenarios import week2
+    from scenarios import evaluate
 
-    assert week2.cleanup(week2.SCENARIOS[1]) == {"skipped": "nothing was injected"}
+    assert evaluate.cleanup(evaluate.SCENARIOS[1]) == {"skipped": "nothing was injected"}
 
 
 def test_run_record_lookup(tmp_path, monkeypatch):
-    from scenarios import week2
+    from scenarios import evaluate
 
     log = tmp_path / "runs.jsonl"
     log.write_text('{"thread_id": "a", "tokens": 1}\nnot json\n{"thread_id": "b", "tokens": 2}\n')
-    monkeypatch.setattr(week2, "RUN_LOG", log)
-    assert week2.run_record_for("b") == {"thread_id": "b", "tokens": 2}
-    assert week2.run_record_for("zzz") == {}
+    monkeypatch.setattr(evaluate, "RUN_LOG", log)
+    assert evaluate.run_record_for("b") == {"thread_id": "b", "tokens": 2}
+    assert evaluate.run_record_for("zzz") == {}
 
 
 def test_model_label_deepseek(monkeypatch):
-    from scenarios import week2
+    from scenarios import evaluate
 
     monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
     monkeypatch.delenv("AGENT_THINKING", raising=False)
-    assert week2.model_label() == "deepseek-v4-pro-think-on"
+    assert evaluate.model_label() == "deepseek-v4-pro-think-on"
 
 
 def test_balance_gate(monkeypatch):
-    from scenarios import week2
+    from scenarios import evaluate
 
     monkeypatch.setenv("AGENT_MODEL", "deepseek:deepseek-v4-pro")
-    assert week2.balance_gate(lambda: 1.86) == (True, 1.86, "balance $1.86")
-    assert week2.balance_gate(lambda: 0.05) == (True, 0.05, "balance $0.05")   # spend it all
-    assert week2.balance_gate(lambda: 0.0) == (False, 0.0, "balance $0.00: credit used up, stopping")
-    assert week2.balance_gate(lambda: None)[0] is False      # unknown balance: do not spend
+    assert evaluate.balance_gate(lambda: 1.86) == (True, 1.86, "balance $1.86")
+    assert evaluate.balance_gate(lambda: 0.05) == (True, 0.05, "balance $0.05")   # spend it all
+    assert evaluate.balance_gate(lambda: 0.0) == (False, 0.0, "balance $0.00: credit used up, stopping")
+    assert evaluate.balance_gate(lambda: None)[0] is False      # unknown balance: do not spend
     monkeypatch.setenv("AGENT_MODEL", "ollama:qwen3:8b")
-    assert week2.balance_gate(lambda: 0.0)[0] is True         # free provider: no gate
+    assert evaluate.balance_gate(lambda: 0.0)[0] is True         # free provider: no gate
 
 
 def test_deepseek_balance_reads_usd(monkeypatch):
@@ -148,29 +148,29 @@ def _run(cause, service, action="none", done=None, recovered=None):
 
 
 def test_grade():
-    healthy, faulty = week2.SCENARIOS[1], week2.SCENARIOS[4]
-    assert week2.grade(healthy, _run("NO PROBLEM FOUND", "none"))["passed"]
-    assert week2.grade(healthy, _run("INCONCLUSIVE", "none"))["passed"]
-    assert not week2.grade(healthy, _run("x broke", "payment", "restart_service"))["passed"]
+    healthy, faulty = evaluate.SCENARIOS[1], evaluate.SCENARIOS[4]
+    assert evaluate.grade(healthy, _run("NO PROBLEM FOUND", "none"))["passed"]
+    assert evaluate.grade(healthy, _run("INCONCLUSIVE", "none"))["passed"]
+    assert not evaluate.grade(healthy, _run("x broke", "payment", "restart_service"))["passed"]
     right = _run("payment fails", "payment", "rollback_change", True, True)
-    assert week2.grade(faulty, right)["passed"]
-    g = week2.grade(faulty, _run("payment fails", "payment", "rollback_change", True, False))
+    assert evaluate.grade(faulty, right)["passed"]
+    g = evaluate.grade(faulty, _run("payment fails", "payment", "rollback_change", True, False))
     assert not g["passed"] and g["checks"]["recovered"] is False
-    assert not week2.grade(faulty, _run("NO PROBLEM FOUND", "none"))["passed"]
+    assert not evaluate.grade(faulty, _run("NO PROBLEM FOUND", "none"))["passed"]
     cut_short = _run("NO PROBLEM FOUND", "none") | {"stop_reason": "API error: Request timed out."}
-    assert not week2.grade(healthy, cut_short)["passed"]
+    assert not evaluate.grade(healthy, cut_short)["passed"]
 
 
 def test_cleanup_restarts_only_if_the_fault_was_still_on(monkeypatch):
     restarted = []
-    monkeypatch.setattr(week2.subprocess, "run", lambda argv, **k: restarted.append(argv[-1]))
-    monkeypatch.setattr(week2, "wait_for_healthy", lambda *a, **k: (True, "ok", 0))
-    monkeypatch.setattr(week2, "set_flag", lambda *a: "off")
-    s = week2.SCENARIOS[2]
-    monkeypatch.setattr(week2.flags, "current_variant", lambda name: "off")  # agent rolled back
-    assert "restarted" not in week2.cleanup(s) and restarted == []
-    monkeypatch.setattr(week2.flags, "current_variant", lambda name: "on")
-    assert week2.cleanup(s)["restarted"] == s.restart_after
+    monkeypatch.setattr(evaluate.subprocess, "run", lambda argv, **k: restarted.append(argv[-1]))
+    monkeypatch.setattr(evaluate, "wait_for_healthy", lambda *a, **k: (True, "ok", 0))
+    monkeypatch.setattr(evaluate, "set_flag", lambda *a: "off")
+    s = evaluate.SCENARIOS[2]
+    monkeypatch.setattr(evaluate.flags, "current_variant", lambda name: "off")  # agent rolled back
+    assert "restarted" not in evaluate.cleanup(s) and restarted == []
+    monkeypatch.setattr(evaluate.flags, "current_variant", lambda name: "on")
+    assert evaluate.cleanup(s)["restarted"] == s.restart_after
 
 
 class _ChangeDB:

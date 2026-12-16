@@ -1,7 +1,7 @@
 [project]
 name = "ai-sre-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "LLM on-call engineer: investigates alerts with read-only observability tools, proposes a fix, applies it after human approval, verifies recovery and writes an incident report"
 readme = "README.md"
 authors = [
     { name = "Rishabhh3", email = "rishabhchamoli0120@gmail.com" }

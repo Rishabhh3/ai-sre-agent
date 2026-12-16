@@ -92,7 +92,7 @@ class _Handler:
 def test_session_url_and_cost_score():
     client = _Client()
     t = tracing.Tracing(True, {}, _Handler(), client)
-    assert t.session_url("week2 t4/x") == "https://lf.example/project/p1/sessions/week2%20t4%2Fx"
+    assert t.session_url("eval t4/x") == "https://lf.example/project/p1/sessions/eval%20t4%2Fx"
     t.score_run("th-1", {"cost_usd": 0.0114, "llm_calls": 7, "input": 10, "cached": 20, "output": 5},
                 "agent finished")
     cost, stop = client.scores
