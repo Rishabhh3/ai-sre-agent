@@ -9,8 +9,12 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
+    "langchain-deepseek>=1.2.1",
     "langchain-groq>=1.2.1",
+    "langchain-ollama>=1.2.0",
     "langchain[mcp]>=1.7.0",
+    "langfuse>=5.3.0",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "mcp[cli]>=2.3.0",
     "psycopg[binary]>=3.3.10",
     "python-dotenv>=1.2.4",

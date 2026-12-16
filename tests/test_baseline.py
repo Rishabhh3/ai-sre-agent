@@ -1,6 +1,15 @@
 import pytest
 
 from tools import baseline as bl
+from tools import traces as tr
+
+REAL_CAPTURE_SELF_TIME = bl.capture_self_time
+
+
+@pytest.fixture(autouse=True)
+def no_jaeger(monkeypatch):
+    """capture_baseline also reads Jaeger; keep these tests offline."""
+    monkeypatch.setattr(bl, "capture_self_time", lambda services, start_ns, end_ns: {})
 
 
 def make_fake_prom(restarts=None):
@@ -59,3 +68,35 @@ def test_past_window_queries_that_time(monkeypatch):
     result = bl.capture_baseline(at=at)
     assert result["captured_at"] == "2026-12-15T09:26:17Z"
     assert set(seen) == {at.timestamp()}  # every query evaluated at that time
+
+
+def test_self_time_p95_per_entry_operation(monkeypatch):
+    from tests.test_traces import START_NS, get_cart_traces, otlp
+
+    calls = []
+
+    def fake_fetch(service, start_ns, end_ns, **kw):
+        calls.append(service)
+        # 20 GetCart calls with cart self-time 20..115 ms; email has none
+        return otlp(*get_cart_traces(range(20, 120, 5))) if service == "cart" else []
+
+    monkeypatch.setattr(tr, "_fetch", fake_fetch)
+    result = REAL_CAPTURE_SELF_TIME(["cart", "email"], START_NS, START_NS + 20 * 60 * 10**9)
+    assert calls == ["cart", "email"]
+    assert result == {"cart": {"GetCart": {"traces": 20, "self_ms_p95": {"cart": 110.0}}}}
+
+def test_p95_nearest_rank():
+    assert bl.p95(list(range(1, 101))) == 95
+    assert bl.p95([7.0]) == 7.0
+
+
+def test_cli_window_length():
+    from datetime import UTC, datetime
+
+    from tools import baseline as bl
+
+    assert bl.parse_cli(["baseline.py"]) == {"window_minutes": 20, "force": False, "at": None}
+    assert bl.parse_cli(["baseline.py", "--minutes", "60"])["window_minutes"] == 60
+    args = bl.parse_cli(["baseline.py", "--minutes", "60", "--at", "2026-12-15T16:21:00Z", "--force"])
+    assert args == {"window_minutes": 60, "force": True,
+                    "at": datetime(2026, 12, 15, 16, 21, tzinfo=UTC)}

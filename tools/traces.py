@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from tools import service_health
-from tools.baseline import load_baseline
+from tools.baseline import load_baseline, p95
 from tools.config import HIDDEN
 from tools.noise import trace_noise_label
 from tools.prometheus import instant_query
@@ -27,6 +27,9 @@ SAMPLE = 300          # most recent traces sampled per query (Jaeger answers in 
 SETTLE_S = 60         # window ends this long before now: newer traces may still be arriving
 MESSAGE_CHARS = 150
 SLOW_PERCENTILE = 0.9  # 'slow' also fetches traces slower than the sample's p90, window-wide
+TAIL_RATIO = 1.5      # an operation is slower than normal when its recent p95 > 1.5x baseline p95
+MIN_FOR_P95 = 10      # recent traces of an operation needed to estimate its p95
+WITHIN = "within normal range"
 # Flag-system calls inside ordinary traces (e.g. cart -> flagd ResolveBoolean): dropped,
 # their time counts as the caller's own time.
 HIDDEN_SPAN = re.compile(r"flagd|flagservice|feature_flag", re.IGNORECASE)
@@ -138,6 +141,25 @@ class Sample:
     seen: set[str] = field(default_factory=set)  # every trace id met, kept or not
 
 
+STRAY_S = 600  # a span starting this long before the rest of its trace is a stray (a reused trace id)
+
+
+def trace_start(spans: list[Span], service: str) -> int:
+    """When the request reached `service` (its earliest own span), else the trace's earliest span.
+
+    Not simply the earliest span: some traces carry a stray span from much earlier under the
+    same trace id, which would date the whole request outside the window."""
+    own = [s.start for s in spans if s.service == service]
+    return min(own) if own else min(s.start for s in spans)
+
+
+def drop_strays(spans: list[Span], service: str) -> list[Span]:
+    """Leave out spans that start long before `service`'s part of the trace."""
+    anchor = trace_start(spans, service)
+    kept = [s for s in spans if s.start >= anchor - STRAY_S * 10**9]
+    return kept or spans
+
+
 def _collect(raw: list[dict], service: str, start_ns: int, end_ns: int, sample: Sample) -> int:
     """Filter by start time (Jaeger's filter is loose), drop noise traces and flag-system spans.
 
@@ -148,7 +170,8 @@ def _collect(raw: list[dict], service: str, start_ns: int, end_ns: int, sample: 
         if trace_id in sample.seen:  # the same trace can come back from a second query
             continue
         sample.seen.add(trace_id)
-        if not start_ns <= min(s.start for s in spans) <= end_ns:
+        spans = drop_strays(spans, service)
+        if not start_ns <= trace_start(spans, service) <= end_ns:
             sample.outside_window += 1
             continue
         label = trace_noise_label([t for s in spans for t in s.noise_text])
@@ -306,6 +329,43 @@ def _baseline_op(service: str, span: Span) -> dict | None:
     return {"baseline_avg_ms": round(values["avg"], 1), "baseline_p95_ms": round(values["p95"], 1)}
 
 
+def _baseline_self_time(service: str, operation: str) -> dict[str, float]:
+    """Baseline p95 self-time per service for this entry operation ({} if not recorded)."""
+    try:
+        recorded = load_baseline().get("self_time", {})
+    except (FileNotFoundError, ValueError):
+        return {}
+    return recorded.get(service, {}).get(operation, {}).get("self_ms_p95", {})
+
+
+def _tail_verdict(recent: list[float], base_p95: float | None) -> str:
+    """Judge an operation's slow tail: its recent p95 against the baseline p95.
+
+    The slowest traces always sit above the average, so they are compared with the
+    baseline's own slow tail, not its average.
+    """
+    if base_p95 is None:
+        return "not judged: no baseline for this operation"
+    if len(recent) < MIN_FOR_P95:
+        return (f"not judged: only {len(recent)} recent traces of this operation "
+                f"(a p95 needs {MIN_FOR_P95})")
+    now = p95(recent)
+    if now <= base_p95 * TAIL_RATIO:
+        return (f"{WITHIN}: recent p95 {now:.0f} ms vs baseline p95 {base_p95:.0f} ms. "
+                "These slowest traces are the normal slow tail, not a slowdown")
+    return (f"SLOWER THAN NORMAL: recent p95 {now:.0f} ms is {now / base_p95:.1f}x "
+            f"the baseline p95 ({base_p95:.0f} ms)")
+
+
+def _service_time(ms: float, work: float, base_ms: float | None) -> str:
+    text = f"{ms:.1f} ms ({100 * ms / work:.0f}%)" if work else f"{ms:.1f} ms"
+    if base_ms is not None:
+        text += f", baseline p95 {base_ms:.1f} ms"
+        if ms > base_ms * TAIL_RATIO and ms - base_ms >= 1.0:
+            text += " (SLOWER THAN NORMAL)"
+    return text
+
+
 # ---------- the two views ----------
 
 def _noise_note(sample: Sample) -> str:
@@ -330,14 +390,14 @@ def _errors(service: str, start_ns: int, end_ns: int, minutes: int, limit: int) 
     if recent:
         out["error_rate_in_recent_sample"] = (
             f"{failed_recent} of {len(recent)} ({_pct(failed_recent, len(recent))})")
-        out["recent_sample_since"] = _rfc3339(min(min(s.start for s in t) for t in recent))
+        out["recent_sample_since"] = _rfc3339(min(trace_start(t, service) for t in recent))
     else:
         out["error_rate_in_recent_sample"] = f"no traces through {service} in the last {minutes} min"
 
     # the recent sample may cover only minutes of a busy service: also ask for failures window-wide
     sent = _collect(_fetch(service, start_ns, end_ns, errors=True), service, start_ns, end_ns, sample)
     capped = sent >= SAMPLE
-    found = [(min(s.start for s in spans), o) for spans in sample.traces.values()
+    found = [(trace_start(spans, service), o) for spans in sample.traces.values()
              if (o := error_origin(spans, known))]
     found.sort(key=lambda f: f[0], reverse=True)
     examined = found[:limit]
@@ -393,6 +453,11 @@ def _slow(service: str, start_ns: int, end_ns: int, minutes: int, limit: int) ->
     _collect(_fetch(service, start_ns, end_ns), service, start_ns, end_ns, sample)
     entries = {t: entry_span(spans, service) for t, spans in sample.traces.items()}
     durations = sorted(e.ms for e in entries.values() if e)
+    # the recent sample is unbiased: use it for each operation's current p95
+    recent_by_op: dict[tuple[str, int], list[float]] = defaultdict(list)
+    for e in entries.values():
+        if e:
+            recent_by_op[(e.name, e.kind)].append(e.ms)
     if durations:  # the sample is the most recent traces; also look window-wide for slow ones
         threshold = durations[min(len(durations) - 1, int(len(durations) * SLOW_PERCENTILE))]
         _collect(_fetch(service, start_ns, end_ns, min_ms=threshold), service, start_ns, end_ns, sample)
@@ -410,26 +475,44 @@ def _slow(service: str, start_ns: int, end_ns: int, minutes: int, limit: int) ->
     for entry, trace_id in ranked:
         groups[(entry.name, entry.kind)].append((entry, sample.traces[trace_id]))
     operations = []
-    for (name, _), items in sorted(groups.items(), key=lambda g: -len(g[1])):
+    self_time_recorded = False
+    for (name, kind), items in sorted(groups.items(), key=lambda g: -len(g[1])):
         avg = sum(e.ms for e, _ in items) / len(items)
         totals: dict[str, float] = defaultdict(float)
         for entry, spans in items:
             for svc, ms in time_by_service(spans, entry).items():
                 totals[svc] += ms / len(items)
+        base_p95 = (_baseline_op(service, items[0][0]) or {}).get("baseline_p95_ms")
+        recent = recent_by_op.get((name, kind), [])
         op = {"operation": name, "traces": len(items), "avg_ms": round(avg, 1),
               "max_ms": round(max(e.ms for e, _ in items), 1)}
-        op.update(_baseline_op(service, items[0][0]) or {"baseline": "not available"})
+        if len(recent) >= MIN_FOR_P95:
+            op["recent_p95_ms"] = round(p95(recent), 1)
+        if base_p95 is not None:
+            op["baseline_p95_ms"] = base_p95
+            over = sum(1 for e, _ in items if e.ms > base_p95)
+            op["over_baseline_p95"] = f"{over} of these {len(items)} traces"
+        op["verdict"] = _tail_verdict(recent, base_p95)
+        base_self = _baseline_self_time(service, name)
+        self_time_recorded = self_time_recorded or bool(base_self)
         work = sum(totals.values())
         op["time_by_service"] = {
-            svc: f"{ms:.1f} ms ({100 * ms / work:.0f}%)" if work else f"{ms:.1f} ms"
+            svc: _service_time(ms, work, base_self.get(svc) if base_self else None)
             for svc, ms in sorted(totals.items(), key=lambda kv: -kv[1])
         }
         operations.append(op)
     out["operations"] = operations
+    if all(op["verdict"].startswith(WITHIN) for op in operations):
+        out["summary"] += (f"; all {WITHIN}: no slower than the healthy baseline's slow tail "
+                           "(its p95), so these are normal slow requests")
     out["note"] = (
-        "slowest traces only, so their average sits above the baseline average. "
+        "each operation is judged by its recent p95 against the baseline p95 of the same "
+        "operation (not the average: the slowest traces are always above average). "
         "time_by_service is self-time (a span's time minus its children's) per trace, "
         "with each service's share of all work; parallel calls add up, so it can exceed avg_ms"
+        + ("" if self_time_recorded else
+           "; no self-time baseline recorded for these operations, so per-service times "
+           "are not judged")
     )
     out["noise_excluded"] = _noise_note(sample)
     return out

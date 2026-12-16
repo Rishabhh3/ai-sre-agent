@@ -70,6 +70,7 @@ def jaeger(monkeypatch):
     monkeypatch.setattr(tr, "_fetch", fake_fetch)
     monkeypatch.setattr(tr, "_now", lambda: END)
     monkeypatch.setattr(tr, "_baseline_op", lambda service, s: None)
+    monkeypatch.setattr(tr, "_baseline_self_time", lambda service, op: {})
     monkeypatch.setattr(sh, "shop_services",
                         lambda: ["cart", "checkout", "frontend", "payment", "product-catalog"])
     return data
@@ -341,9 +342,63 @@ def test_slow_groups_by_operation(jaeger, monkeypatch):
     assert result["summary"] == "the 3 slowest of 3 sampled traces through cart"
     first = result["operations"][0]
     assert (first["operation"], first["traces"], first["avg_ms"], first["max_ms"]) == ("GetCart", 2, 100.0, 150.0)
-    assert first["baseline_avg_ms"] == 40.0
+    assert "baseline_avg_ms" not in first  # slowest traces are never set against an average
+    assert first["baseline_p95_ms"] == 90.0
+    assert first["over_baseline_p95"] == "1 of these 2 traces"
+    assert first["verdict"] == "not judged: only 2 recent traces of this operation (a p95 needs 10)"
     assert first["time_by_service"] == {"valkey": "50.0 ms (50%)", "cart": "50.0 ms (50%)"}
     assert ("cart", False, 150) in jaeger["calls"]  # window-wide search, slower than the p90
+    assert "no self-time baseline recorded" in result["note"]
+
+
+def get_cart_traces(durations_ms):
+    """One frontend -> cart GetCart trace per duration; cart does 80% of the work itself."""
+    out = []
+    for i, ms in enumerate(durations_ms):
+        t = f"g{i}"
+        out += [span(t, "a", "frontend", "GET /api/cart", i * 1000, ms + 10),
+                span(t, "b", "cart", "GetCart", i * 1000 + 5, ms, parent="a")]
+    return out
+
+
+def test_slow_traces_within_baseline_p95_are_within_normal_range(jaeger, monkeypatch):
+    monkeypatch.setattr(tr, "_baseline_op",
+                        lambda service, s: {"baseline_avg_ms": 30.0, "baseline_p95_ms": 90.0})
+    # 20 recent calls, 20-115 ms: the slowest are well above the 30 ms average, but the
+    # window's p95 (110 ms) is within 1.5x the healthy p95 (90 ms)
+    jaeger["recent"] = get_cart_traces(range(20, 120, 5))
+    result = tr.get_traces("cart", "slow", limit=5)
+    op = result["operations"][0]
+    assert (op["operation"], op["traces"], op["avg_ms"]) == ("GetCart", 5, 105.0)
+    assert op["recent_p95_ms"] == 110.0
+    assert op["over_baseline_p95"] == "5 of these 5 traces"
+    assert op["verdict"] == ("within normal range: recent p95 110 ms vs baseline p95 90 ms. "
+                             "These slowest traces are the normal slow tail, not a slowdown")
+    assert result["summary"] == (
+        "the 5 slowest of 20 sampled traces through cart; all within normal range: no slower "
+        "than the healthy baseline's slow tail (its p95), so these are normal slow requests")
+    assert "within normal range" in tool_text({"service": "cart", "kind": "slow", "limit": 5})
+
+
+def test_slow_tail_beyond_baseline_p95_is_slower_than_normal(jaeger, monkeypatch):
+    monkeypatch.setattr(tr, "_baseline_op",
+                        lambda service, s: {"baseline_avg_ms": 30.0, "baseline_p95_ms": 90.0})
+    jaeger["recent"] = get_cart_traces([40] * 10 + [300] * 10)
+    result = tr.get_traces("cart", "slow")
+    op = result["operations"][0]
+    assert op["verdict"] == ("SLOWER THAN NORMAL: recent p95 300 ms is 3.3x the baseline p95 "
+                             "(90 ms)")
+    assert "all within normal range" not in result["summary"]
+
+
+def test_self_time_judged_against_baseline_p95_per_service(jaeger, monkeypatch):
+    monkeypatch.setattr(tr, "_baseline_op",
+                        lambda service, s: {"baseline_avg_ms": 30.0, "baseline_p95_ms": 90.0})
+    monkeypatch.setattr(tr, "_baseline_self_time", lambda service, op: {"cart": 20.0})
+    jaeger["recent"] = get_cart_traces([100] * 10)
+    op = tr.get_traces("cart", "slow", limit=10)["operations"][0]
+    assert op["time_by_service"] == {"cart": "100.0 ms (100%), baseline p95 20.0 ms (SLOWER THAN NORMAL)"}
+    assert tr._service_time(25.0, 100.0, 20.0) == "25.0 ms (25%), baseline p95 20.0 ms"  # within 1.5x
 
 
 def test_baseline_op_queries_the_baseline_window(monkeypatch):
@@ -380,3 +435,24 @@ def test_blank_optional_arguments_use_defaults(jaeger, arguments):
     result = json.loads(tool_text(arguments))
     assert result["kind"] == "errors"
     assert result["window"].endswith("(15 min, ending 60 s ago so traces are complete)")
+
+
+# ---------- stray spans under a reused trace id ----------
+
+def test_a_stray_old_span_does_not_push_a_trace_out_of_the_window(jaeger):
+    """Seen live: order traces carried one span from ~an hour earlier under the same id."""
+    jaeger["failed"] = checkout_failure() + [
+        span("t1", "z", "quote", "GET /getquote", 0, 5, error="stale", before_window=True)]
+    result = tr.get_traces("checkout")
+    [origin] = result["error_origins"]
+    assert origin["origin"] == "payment: oteldemo.PaymentService/Charge"  # not the stray span
+    assert "quote" not in origin["typical_path"]
+
+
+def test_trace_start_uses_the_services_own_spans():
+    early = tr.Span("z", None, "quote", "GET /getquote", 2, 0, 1)
+    own = tr.Span("b", None, "checkout", "PlaceOrder", 2, 3600 * 10**9, 3601 * 10**9)
+    assert tr.trace_start([early, own], "checkout") == 3600 * 10**9
+    assert tr.trace_start([early, own], "payment") == 0       # no own span: earliest of all
+    assert tr.drop_strays([early, own], "checkout") == [own]
+    assert tr.drop_strays([early], "checkout") == [early]     # never drop everything

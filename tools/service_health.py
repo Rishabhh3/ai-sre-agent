@@ -19,8 +19,16 @@ FLAG_WORDS = re.compile(r"feature_flag|flagd", re.IGNORECASE)
 NOISE = re.compile(r"JAVA_TOOL_OPTIONS|sun\.misc\.Unsafe|restricted method", re.IGNORECASE)
 
 CPU_RATIO = 1.5     # unusual: CPU over 1.5x its baseline average...
-CPU_MIN_GAP = 2.0   # ...and at least 2 points above it (ignores 0.6% -> 1.0% jitter)
-MEM_MARGIN = 5.0    # unusual: memory clearly (5 points) above its own baseline max
+CPU_FLOOR = 25.0    # ...AND above 25% of one core (a 2x jump from 3% to 7% is not a problem)...
+CPU_FLOOR_OF_LIMIT = 0.5  # ...or above 50% of the container's CPU limit, if it has one
+CPU_MIN_GAP = 2.0   # query_metrics: CPU only counts as BELOW normal if 2+ points under
+MEM_MARGIN = 5.0    # unusual: memory clearly above its own baseline max: 5 points...
+MEM_MARGIN_REL = 0.25  # ...or 25% of that max, whichever is more (long-running services drift up)
+
+
+def mem_threshold(peak: float) -> float:
+    """Memory (% of limit) above which memory counts as unusual for a service with this max."""
+    return peak + max(MEM_MARGIN, MEM_MARGIN_REL * peak)
 
 
 def _docker(*args: str) -> list[dict]:
@@ -73,29 +81,67 @@ def _load_normal() -> dict:
         return {}
 
 
-def _compare(row: dict, normal: dict | None) -> list[str]:
+def cpu_limit_cores(host_config: dict | None) -> float | None:
+    """The container's CPU limit in cores (docker --cpus or a CFS quota), or None."""
+    host_config = host_config or {}
+    if host_config.get("NanoCpus"):
+        return host_config["NanoCpus"] / 1e9
+    quota, period = host_config.get("CpuQuota") or 0, host_config.get("CpuPeriod") or 0
+    return quota / period if quota > 0 and period > 0 else None
+
+
+def container_cpu_limit(name: str) -> float | None:
+    """CPU limit of one container, read with docker inspect (None if unlimited or unknown)."""
+    try:
+        return cpu_limit_cores(_docker("inspect", name)[0].get("HostConfig"))
+    except (subprocess.SubprocessError, IndexError, json.JSONDecodeError):
+        return None
+
+
+def cpu_floor(limit: float | None) -> float:
+    """CPU (% of one core) below which CPU is never called unusual."""
+    return 100 * limit * CPU_FLOOR_OF_LIMIT if limit else CPU_FLOOR
+
+
+def cpu_is_high(cpu: float, avg: float | None, limit: float | None) -> bool:
+    """Over 1.5x its own baseline AND high in absolute terms."""
+    return avg is not None and cpu > avg * CPU_RATIO and cpu > cpu_floor(limit)
+
+
+def cpu_in_words(cpu: float, limit: float | None) -> str:
+    """e.g. '7.5% of one core (low)' or '60% of one core, 75% of its 0.8-core limit (high)'."""
+    floor = cpu_floor(limit)
+    level = "high" if cpu > floor else "moderate" if cpu > floor / 2 else "low"
+    text = f"{cpu:g}% of one core"
+    if limit:
+        text += f", {cpu / limit:.0f}% of its {limit:g}-core limit"
+    return f"{text} ({level})"
+
+
+def _compare(row: dict, normal: dict | None, limit: float | None = None) -> list[str]:
     """Reasons CPU / memory look unusual vs this service's own baseline."""
     if not normal:
         return []
     reasons = []
     cpu, avg = row["cpu_pct_of_core"], normal.get("cpu_pct_avg")
-    if avg is not None and cpu > avg * CPU_RATIO and cpu - avg >= CPU_MIN_GAP:
+    if cpu_is_high(cpu, avg, limit):
         reasons.append(
-            f"cpu {cpu}% of a core vs baseline avg {avg}% ({cpu / max(avg, 0.1):.1f}x)"
+            f"cpu {cpu_in_words(cpu, limit)} vs baseline avg {avg}% ({cpu / max(avg, 0.1):.1f}x)"
         )
     mem, peak = row["mem_pct_of_limit"], normal.get("mem_pct_max")
-    if peak is not None and mem > peak + MEM_MARGIN:
+    if peak is not None and mem > mem_threshold(peak):
         reasons.append(f"memory {mem}% of limit vs baseline max {peak}%")
     return reasons
 
 
-def _numbers(row: dict, normal: dict | None) -> dict:
+def _numbers(row: dict, normal: dict | None, limit: float | None = None) -> dict:
     """CPU / memory now, each next to its baseline. Omitted when there is no baseline."""
     normal = normal or {}
     out = {}
     if normal.get("cpu_pct_avg") is not None:
         out["cpu_pct_of_core"] = {
             "now": row["cpu_pct_of_core"],
+            "now_in_words": cpu_in_words(row["cpu_pct_of_core"], limit),
             "baseline_avg": normal["cpu_pct_avg"],
             "baseline_max": normal.get("cpu_pct_max"),
         }
@@ -161,6 +207,7 @@ def get_service_health(window_minutes: int = 15) -> dict:
         state = info[name]["State"]
         status = state["Status"]
         restarted = int(restarts.get(name, 0))
+        limit = cpu_limit_cores(info[name].get("HostConfig"))
         row = {
             "cpu_pct_of_core": round(cpu.get(name, 0.0), 1),
             "mem_pct_of_limit": round(mem.get(name, 0.0), 1),
@@ -178,23 +225,26 @@ def get_service_health(window_minutes: int = 15) -> dict:
             suppressed += [{"service": name, **n} for n in noise]
             if clues:
                 reasons.append("crash messages in recent logs (see crash_clues)")
-        reasons += _compare(row, baseline.get(name))
+        reasons += _compare(row, baseline.get(name), limit)
 
         if not reasons:
             normal.append(name)
             continue
         entry = {"service": name, "reasons": reasons}
         if restarted > 0:
-            entry["restarts_in_window"] = {"now": restarted, "baseline": 0}
             entry["started_at"] = state["StartedAt"][:19] + "Z"
-        entry.update(_numbers(row, baseline.get(name)))
+        # numbers only where they say something: a reason, or at/above the baseline max
+        entry.update({k: v for k, v in _numbers(row, baseline.get(name), limit).items()
+                      if v["now"] >= v.get("baseline_max", v.get("baseline_avg", 0))})
         if clues:
             entry["crash_clues"] = clues
         unusual.append(entry)
 
-    return {
+    result = {
         "summary": _summary(len(unusual), names, baseline),
         "unusual": unusual,
         "normal": normal,
-        "suppressed_noise": suppressed,
     }
+    if suppressed:
+        result["suppressed_noise"] = suppressed
+    return result

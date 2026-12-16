@@ -57,10 +57,23 @@ def prom(monkeypatch):
         return [(START + i * 60, float(v)) for i, v in enumerate(data.get(kind_of(promql), []))
                 if v is not None]
 
+    def fake_range_by(promql, label, start, end, step):
+        """Grouped query: tests fill data["by"][metric][service] with per-minute values."""
+        assert (start, end, step) == (START, END, 60)
+        assert ("service_name" in promql) == (label == "service_name")
+        queries.append(promql)
+        return {svc: [(START + i * 60, float(v)) for i, v in enumerate(vals) if v is not None]
+                for svc, vals in data.get("by", {}).get(kind_of(promql), {}).items()}
+
+    services = ["cart", "checkout", "email", "recommendation"]
     monkeypatch.setattr(mt, "range_query", fake_range)
+    monkeypatch.setattr(mt, "range_query_by", fake_range_by)
     monkeypatch.setattr(mt, "_now", lambda: END + 25)
-    monkeypatch.setattr(sh, "shop_services", lambda: ["cart", "checkout", "email", "recommendation"])
+    monkeypatch.setattr(sh, "shop_services", lambda: services)
+    monkeypatch.setattr(mt, "shop_services", lambda: services)
+    monkeypatch.setattr(mt, "_cpu_limits", lambda names: {})
     monkeypatch.setattr(mt, "load_baseline", lambda: BASELINE)
+    monkeypatch.setattr(mt, "container_cpu_limit", lambda name: data.get("cpu_limit"))
     data["queries"] = queries
     return data
 
@@ -83,13 +96,36 @@ def test_flat_when_noise_only(prom):
 
 
 def test_onset_time(prom):
-    prom["cpu"] = [1.5] * 20 + [6.5] * 11  # jumps at point 20
+    prom["cpu"] = [1.5] * 20 + [40.0] * 11  # jumps at point 20
     m = mt.query_metrics("recommendation", "cpu")["metrics"]["cpu"]
     assert m["first_abnormal_at"] == iso(20)
     assert m["abnormal_for"] == "11 of 30 min"
-    assert m["verdict"] == "ABOVE NORMAL (4.3x baseline)"
+    assert m["verdict"] == "ABOVE NORMAL (26.7x baseline)"
+    assert m["now_in_words"] == "40% of one core (high)"
     assert m["baseline"] == 1.5 and m["normal_range"] == [1.09, 1.96]
-    assert m["min"] == 1.5 and m["max"] == 6.5
+    assert m["min"] == 1.5 and m["max"] == 40.0
+
+
+def test_low_cpu_at_twice_baseline_is_normal(prom):
+    # checkout's real numbers: 7.5% of a core vs a 3.65% baseline is 2x, but tiny
+    BASELINE["services"]["checkout"] = {"cpu_pct_avg": 3.65, "cpu_pct_min": 3.0, "cpu_pct_max": 4.51}
+    try:
+        prom["cpu"] = [3.6] * 15 + [7.5] * 16
+        m = mt.query_metrics("checkout", "cpu")["metrics"]["cpu"]
+    finally:
+        del BASELINE["services"]["checkout"]
+    assert m["now_in_words"] == "7.5% of one core (low)"
+    assert m["verdict"] == ("normal: 2.1x baseline, but only 7.5% of one core (low); "
+                            "CPU counts as high above 25% of one core")
+    assert "first_abnormal_at" not in m
+
+
+def test_cpu_floor_follows_the_container_limit(prom):
+    prom["cpu_limit"] = 0.2  # 0.2 cores: high means above 10% of one core
+    prom["cpu"] = [1.5] * 20 + [12.0] * 11
+    m = mt.query_metrics("recommendation", "cpu")["metrics"]["cpu"]
+    assert m["now_in_words"] == "12% of one core, 60% of its 0.2-core limit (high)"
+    assert m["verdict"] == "ABOVE NORMAL (8.0x baseline)"
 
 
 def test_data_gap(prom):
@@ -130,6 +166,33 @@ def test_low_traffic_service_not_flagged(prom):
     m = mt.query_metrics("email", "latency_p95")["metrics"]["latency_p95"]
     assert m["verdict"] == "not judged: low traffic (0.05 req/s, needs > 0.1)"
     assert "first_abnormal_at" not in m
+
+
+def test_a_few_milliseconds_of_latency_is_not_abnormal(prom):
+    # 3.5 ms -> 9.8 ms is 2.8x, but nobody notices 6 ms
+    BASELINE["services"]["fastsvc"] = {"req_per_s": 0.4, "p95_ms": 3.5, "p95_ms_min": 2.0,
+                                       "p95_ms_max": 5.5}
+    try:
+        assert mt._judge("latency_p95", 9.8, BASELINE["services"]["fastsvc"], 0.4) is None
+        assert mt._judge("latency_p95", 14.0, BASELINE["services"]["fastsvc"], 0.4) == "ABOVE"
+    finally:
+        del BASELINE["services"]["fastsvc"]
+
+
+def test_low_traffic_errors_judged_when_enough_fail(prom):
+    # ~15 requests per 5 minutes, all failing: a real problem even at low traffic
+    prom["request_rate"] = [0.05] * N
+    prom["error_rate"] = [0.0] * 25 + [100.0] * 6
+    m = mt.query_metrics("email", "error_rate")["metrics"]["error_rate"]
+    assert m["verdict"].startswith("ABOVE NORMAL")
+    # one failure in ~15 requests (6.7%) is under 3 failed requests: not flagged
+    prom["error_rate"] = [0.0] * 25 + [6.7] * 6
+    m = mt.query_metrics("email", "error_rate")["metrics"]["error_rate"]
+    assert m["verdict"] == "normal"
+    # almost no traffic: not judged at all
+    prom["request_rate"] = [0.01] * N
+    m = mt.query_metrics("email", "error_rate")["metrics"]["error_rate"]
+    assert m["verdict"] == "not judged: low traffic (0.01 req/s, needs > 0.02)"
 
 
 def test_same_latency_with_traffic_is_flagged(prom):
@@ -192,11 +255,66 @@ def test_blank_metric_means_all_five(prom, blank):
     assert list(result["metrics"]) == list(mt.METRICS)
 
 
-@pytest.mark.parametrize("blank", ["", "   "])
-def test_blank_service_is_a_clear_error(prom, blank):
+def _healthy_by(**overrides) -> dict:
+    """Grouped data: recommendation and email at baseline, with per-metric overrides."""
+    by = {
+        "latency_p95": {"recommendation": [168.0] * N, "email": [47.0] * N},
+        "error_rate": {"recommendation": [0.0] * N, "email": [0.0] * N},
+        "request_rate": {"recommendation": [0.85] * N, "email": [0.05] * N},
+        "cpu": {"recommendation": [1.5] * N, "email": [1.2] * N},
+        "memory": {"recommendation": [38.0] * N, "email": [81.0] * N},
+    }
+    for key, series in overrides.items():
+        metric, svc = key.split("__")
+        by[metric][svc] = series
+    return by
+
+
+@pytest.mark.parametrize("blank", [None, "", "   "])
+def test_no_service_gives_an_overview(prom, blank):
+    prom["by"] = _healthy_by(latency_p95__recommendation=[168.0] * 20 + [900.0] * 11)
     result = mt.query_metrics(blank)
-    assert result == {"error": "service is required. Valid services: cart, checkout, email, recommendation"}
-    assert prom["queries"] == []
+    assert result["summary"].startswith("1 abnormal metric(s) in 1 of 4 services: recommendation")
+    [line] = result["abnormal"]
+    assert line.startswith("recommendation latency_p95: now 900.0 ms (server p95), normal 149-188: "
+                           "ABOVE NORMAL (5.4x baseline)")
+    assert f"first at {iso(20)[11:]}" in line
+    assert result["normal"] == ["email"]
+    assert result["no_baseline"] == ["cart", "checkout"]
+    assert len(prom["queries"]) == 5  # one grouped query per metric, not one per service
+
+
+def test_overview_all_normal(prom):
+    prom["by"] = _healthy_by()
+    result = mt.query_metrics(None)
+    assert result["abnormal"] == []
+    assert result["summary"] == "all 2 services with a baseline look normal"
+
+
+def test_overview_keeps_recent_problems_but_not_blips(prom):
+    spike = [168.0] * 10 + [900.0] * 5 + [168.0] * 16   # 5 min abnormal, normal again
+    blip = [1.5] * 29 + [60.0] + [1.5]                   # one point
+    prom["by"] = _healthy_by(latency_p95__recommendation=spike, cpu__email=blip)
+    result = mt.query_metrics("")
+    [line] = result["abnormal"]
+    assert line.startswith("recommendation latency_p95: now 168.0")
+    assert "normal now; was abnormal for 5 of 30 min" in line
+
+
+def test_overview_one_metric(prom):
+    prom["by"] = _healthy_by(cpu__email=[60.0] * N)
+    result = mt.query_metrics(None, "cpu")
+    assert [q for q in prom["queries"] if "calls_total" in q] == []  # cpu needs no request rate
+    [line] = result["abnormal"]
+    assert line.startswith("email cpu: now 60.0 % of one core") and "ABOVE NORMAL" in line
+
+
+def test_grouped_promql_groups_by_service():
+    assert "by (le, service_name)" in mt._promql("latency_p95")
+    assert "sum by (service_name)" in mt._promql("error_rate")
+    assert "0 * sum by (service_name)" in mt._promql("error_rate")  # no errors -> 0, not missing
+    assert mt._promql("cpu").startswith("max by (container_name)")
+    assert 'service_name="cart"' in mt._promql("latency_p95", "cart")
 
 
 def _call_tool(arguments: dict) -> dict:
@@ -218,7 +336,8 @@ def test_mcp_schema_keeps_metric_and_minutes_optional():
 
     tool = next(t for t in asyncio.run(mcp.list_tools()) if t.name == "query_metrics")
     schema = tool.input_schema
-    assert schema["required"] == ["service"]
+    assert "required" not in schema or schema["required"] == []  # service left out = overview
+    assert schema["properties"]["service"]["default"] is None
     assert schema["properties"]["metric"]["default"] is None
     assert {"enum": list(mt.METRICS), "type": "string"} in schema["properties"]["metric"]["anyOf"]
 
@@ -232,3 +351,9 @@ def test_mcp_tool_accepts_blank_optional_arguments(prom, arguments):
     result = _call_tool(arguments)
     assert list(result["metrics"]) == list(mt.METRICS)
     assert result["window"].endswith("(30 min, a point every 1 min)")
+
+
+def test_mcp_tool_without_service_gives_the_overview(prom):
+    prom["by"] = _healthy_by()
+    result = _call_tool({})
+    assert result["summary"] == "all 2 services with a baseline look normal"

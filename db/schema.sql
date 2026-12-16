@@ -11,3 +11,21 @@ CREATE TABLE IF NOT EXISTS changes (
 );
 
 CREATE INDEX IF NOT EXISTS changes_changed_at_idx ON changes (changed_at DESC);
+-- Incident reports written by the agent (also created on first use by agent/report.py).
+CREATE TABLE IF NOT EXISTS reports (
+    id            BIGSERIAL PRIMARY KEY,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    run_id        TEXT,
+    alert         TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    likely_cause  TEXT NOT NULL,
+    service       TEXT,
+    confidence    TEXT,
+    evidence      JSONB NOT NULL DEFAULT '[]',
+    timeline      JSONB NOT NULL DEFAULT '[]',
+    action        TEXT,
+    approver      TEXT,
+    verification  TEXT,
+    follow_ups    JSONB NOT NULL DEFAULT '[]',
+    markdown_path TEXT
+);
