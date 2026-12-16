@@ -37,6 +37,7 @@ MIN_ERR_REQ_PER_S = 0.02
 MIN_FAILED = 3        # ...and an ABOVE verdict needs at least 3 failed requests in that window
 RATE_WINDOW_S = 300   # the [5m] in the span-metric queries
 ERROR_MIN_GAP = 0.5   # error rate must also be 0.5 points above baseline
+LATENCY_MIN_GAP_MS = 10.0  # latency must also be 10 ms above baseline (3 -> 9 ms hurts nobody)
 TREND_CHANGE = 0.2    # rising/falling: 2nd half of window differs from 1st by >20%...
 TREND_FLOOR = {       # ...and by at least this much (ignores jitter on tiny numbers)
     "latency_p95": 5.0, "error_rate": 0.5, "request_rate": 0.05, "cpu": 0.5, "memory": 2.0,
@@ -135,6 +136,8 @@ def _judge(metric: str, v: float, base: dict, req: float | None,
                 and failed >= MIN_FAILED else None)
     # latency, request rate: beyond 1.5x baseline AND outside the healthy range
     if v > typical * RATIO and (hi is None or v > hi):
+        if metric == "latency_p95" and v - typical < LATENCY_MIN_GAP_MS:
+            return None
         return "ABOVE"
     if v < typical / RATIO and (lo is None or v < lo):
         return "BELOW"

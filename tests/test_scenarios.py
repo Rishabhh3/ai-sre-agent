@@ -46,9 +46,11 @@ def test_unfair_when_symptom_never_shows(monkeypatch, tmp_path):
     monkeypatch.setattr(week2, "record_change", lambda *a, **k: 9)
     monkeypatch.setattr(week2, "wait_for_lasting_symptom",
                         lambda check, timeout, settle: (False, "normal", 300.0))
-    monkeypatch.setattr(week2, "cleanup", lambda s: {"healthy_after": True})
+    monkeypatch.setattr(week2, "last_change_id", lambda: 41)
+    monkeypatch.setattr(week2, "cleanup", lambda s, changes_after: {"after": changes_after})
     monkeypatch.setattr(week2, "run_agent", lambda *a: pytest.fail("agent must not run"))
     summary = week2.run_test(3)
+    assert summary["cleanup"] == {"after": 41}  # the test's own change-log rows go
     assert summary["result"] == "unfair: symptom not visible"
     assert (tmp_path / "test3.txt").read_text().startswith("unfair: symptom not visible")
 
@@ -155,6 +157,8 @@ def test_grade():
     g = week2.grade(faulty, _run("payment fails", "payment", "rollback_change", True, False))
     assert not g["passed"] and g["checks"]["recovered"] is False
     assert not week2.grade(faulty, _run("NO PROBLEM FOUND", "none"))["passed"]
+    cut_short = _run("NO PROBLEM FOUND", "none") | {"stop_reason": "API error: Request timed out."}
+    assert not week2.grade(healthy, cut_short)["passed"]
 
 
 def test_cleanup_restarts_only_if_the_fault_was_still_on(monkeypatch):
@@ -167,3 +171,34 @@ def test_cleanup_restarts_only_if_the_fault_was_still_on(monkeypatch):
     assert "restarted" not in week2.cleanup(s) and restarted == []
     monkeypatch.setattr(week2.flags, "current_variant", lambda name: "on")
     assert week2.cleanup(s)["restarted"] == s.restart_after
+
+
+class _ChangeDB:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        db = self
+
+        class Result:
+            def fetchall(self):
+                return [r for r in db.rows if r["id"] > params["id"]]
+        if sql.startswith("DELETE"):
+            self.rows[:] = [r for r in self.rows if r["id"] <= params["id"]]
+        return Result()
+
+
+def test_remove_changes_after_keeps_a_copy(monkeypatch, tmp_path):
+    rows = [{"id": 5, "service": "old"}, {"id": 6, "service": "a"}, {"id": 7, "service": "b"}]
+    monkeypatch.setattr(helpers.changelog, "_connect", lambda: _ChangeDB(rows))
+    keep = tmp_path / "removed.jsonl"
+    assert helpers.remove_changes_after(5, keep) == [6, 7]
+    assert [r["id"] for r in rows] == [5]
+    assert len(keep.read_text().splitlines()) == 2
+    assert helpers.remove_changes_after(5, keep) == []

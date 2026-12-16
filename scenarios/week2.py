@@ -23,8 +23,10 @@ from agent.llm import model_id, model_options, provider
 from agent.runlog import RUN_LOG
 from scenarios.helpers import (
     deepseek_balance,
+    last_change_id,
     preflight,
     record_change,
+    remove_changes_after,
     set_flag,
     utc_now,
     wait_for_healthy,
@@ -144,19 +146,21 @@ def grade(s: Scenario, run: dict) -> dict:
     blamed = str(finding.get("service", "none")).strip().lower()
     action = (run.get("proposed_action") or {}).get("action", "none")
     verification = run.get("verification") or {}
+    checks = {"investigation not cut short": not str(run.get("stop_reason", "")).startswith("API error")}
     if s.expect_service is None:
-        checks = {"no problem reported": cause in ("NO PROBLEM FOUND", "INCONCLUSIVE"),
-                  "no fix proposed": action == "none"}
+        checks |= {"no problem reported": cause in ("NO PROBLEM FOUND", "INCONCLUSIVE"),
+                   "no fix proposed": action == "none"}
     else:
-        checks = {"right service": blamed == s.expect_service,
+        checks |= {"right service": blamed == s.expect_service,
                   "right fix proposed": action == s.expect_action,
                   "fix applied": (run.get("action_result") or {}).get("done") is True,
                   "recovered": verification.get("recovered") is True}
     return {"passed": all(checks.values()), "checks": checks}
 
 
-def cleanup(s: Scenario, log=print) -> dict:
-    """Fault off (if the agent did not already roll it back), restart, wait for healthy."""
+def cleanup(s: Scenario, log=print, changes_after: int | None = None) -> dict:
+    """Fault off (if the agent did not already roll it back), restart, wait for healthy.
+    Then the change-log rows the test made are removed (each test starts from a clean log)."""
     done: dict = {}
     if not s.flag and not s.restart_after:
         return {"skipped": "nothing was injected"}
@@ -173,6 +177,8 @@ def cleanup(s: Scenario, log=print) -> dict:
         done.setdefault("restarted", []).append(service)
     ok, detail, waited = wait_for_healthy(25 * 60, interval_s=60, log=log)
     done |= {"healthy_after": ok, "healthy_detail": detail, "healthy_wait_s": round(waited)}
+    if changes_after is not None:
+        done["changes_removed"] = remove_changes_after(changes_after)
     return done
 
 
@@ -204,6 +210,7 @@ def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
         summary["result"] = "not run: preflight failed"
         return summary
 
+    changes_after = last_change_id() if s.change else None
     if s.flag:
         name, variant = s.flag
         set_flag(name, variant)
@@ -219,7 +226,7 @@ def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
             summary["result"] = "unfair: symptom not visible"
             (RESULTS / f"test{number}.txt").write_text(
                 f"unfair: symptom not visible after {waited:.0f} s ({detail}); agent not run\n")
-            summary["cleanup"] = cleanup(s)
+            summary["cleanup"] = cleanup(s, changes_after=changes_after)
             return summary
 
     label = model_label()
@@ -240,7 +247,7 @@ def run_test(number: int, force: bool = False, approval: str = "auto") -> dict:
     summary["shop_during_run"] = shop_during(seconds / 60)
     summary["grade"] = grade(s, summary["run"])
     print(f"grade: {'PASS' if summary['grade']['passed'] else 'FAIL'} {summary['grade']['checks']}")
-    summary["cleanup"] = cleanup(s)
+    summary["cleanup"] = cleanup(s, changes_after=changes_after)
     summary["result"] = "agent ran: " + ("PASS" if summary["grade"]["passed"] else "FAIL")
     return summary
 

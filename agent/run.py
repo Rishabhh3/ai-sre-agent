@@ -291,7 +291,8 @@ async def main(argv=None) -> dict:
     print(f"--- tool calls: {record['tool_calls']} | tokens: {record['tokens']} | "
           f"duration: {duration:.0f} s | empty endings: {c.get('empty_endings', 0)} | "
           f"nudges: {c.get('nudges', 0)} | rescued: {c.get('rescued_calls', 0)} | "
-          f"429 retries: {c.get('retries_429', 0)} | phase-2 failures: {c.get('phase2_failures', 0)} | "
+          f"429 retries: {c.get('retries_429', 0)} | "
+          f"timeout/server retries: {c.get('retries_transient', 0)} | phase-2 failures: {c.get('phase2_failures', 0)} | "
           f"context near limit: {c.get('context_near_limit', 0)} ---")
     usage = record.get("usage") or {}
     print(f"--- cost: ${usage.get('cost_usd', 0):.4f} | input {usage.get('input', 0)} | "
