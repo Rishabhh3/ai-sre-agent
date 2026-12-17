@@ -12,7 +12,10 @@ apply_fix and verify are in agent/remediate.py; report in agent/report.py.
 
 Safety limits (Settings): the investigation stops at the first of a tool-call
 limit, an LLM-step limit, a token budget, a USD cost budget and a time limit, or
-when the model keeps asking for calls it already made. conclude and propose_fix
+when several rounds in a row bring nothing new (only repeats or refused calls). A
+repeat is answered with the earlier result rather than run again: older results are
+digested out of the context, so a repeat is often the model looking for one it can no
+longer see. conclude and propose_fix
 still make their own call after a stop, so every run ends with a Finding.
 """
 import asyncio
@@ -78,7 +81,7 @@ class Settings:
         default_factory=lambda: _env_float("AGENT_COST_BUDGET_USD", 0.25))
     max_minutes: float = field(default_factory=lambda: _env_float("AGENT_MAX_MINUTES", 20))
     max_near_repeats: int = 2           # same call with only the time window changed
-    max_repeats: int = 3                # refused repeats before the investigation is stopped
+    max_repeats: int = 3                # rounds in a row with nothing new before the investigation is stopped
     dry_run: bool = field(default_factory=lambda: _env_bool("AGENT_DRY_RUN"))
     max_nudges: int = 2
     max_invalid_replies: int = 3
@@ -104,6 +107,27 @@ def now_utc() -> str:
 
 def call_key(tool: str, args: dict) -> str:
     return f"{tool} {json.dumps(args, sort_keys=True, default=str)}"
+
+
+def earlier_results(state: State, tools: Toolbox) -> dict[str, str]:
+    """call_key -> result text of every call already made: triage's, and every tool call
+    the model made that ran (refusals are not results)."""
+    results = {}
+    for r in state.get("tool_history") or []:
+        if r["phase"] == "triage" and r["outcome"] == "ok":
+            results[call_key(r["tool"], r["args"])] = (state.get("triage") or {}).get(r["tool"], "")
+    keys = {}
+    for m in state.get("messages") or []:
+        if isinstance(m, AIMessage):
+            for tc in m.tool_calls:
+                name, args = tc["name"], dict(tc.get("args") or {})
+                args.pop("hypothesis", None)
+                if name in tools.tools:
+                    keys[tc["id"]] = call_key(name, tools.normalize(name, args))
+        elif (isinstance(m, ToolMessage) and m.tool_call_id in keys
+              and not str(m.content).startswith(("Refused", "Already called"))):
+            results.setdefault(keys[m.tool_call_id], str(m.content))
+    return {k: v for k, v in results.items() if v}
 
 
 def _short(error: Exception, limit: int = 300) -> str:
@@ -275,6 +299,8 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
     seen = {call_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok"}
     looked = Counter(near_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok")
     made = sum(1 for r in history if r["phase"] == "investigate" and not r["outcome"].startswith("refused"))
+    made_before, asked = made, 0
+    earlier = earlier_results(state, tools)
     replies = []
 
     for tc in ai.tool_calls:
@@ -290,6 +316,7 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
                                        name=name))
             continue
 
+        asked += 1
         refusal = None
         norm = tools.normalize(name, args) if name in tools.tools else args
         if name in ACTIONS:
@@ -303,7 +330,13 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
             refusal = "state the guess this call checks in the 'hypothesis' argument, then call again"
         elif call_key(name, norm) in seen:
             counters["repeats_refused"] += 1
-            refusal = "already called with these arguments (the result is above). Try something else"
+            if call_key(name, norm) in earlier:
+                text = ("Already called with these arguments, so it was not run again. "
+                        f"The earlier result:\n{earlier[call_key(name, norm)]}")
+                history.append(record | {"args": norm, "outcome": "refused: repeat (earlier result returned)"})
+                replies.append(ToolMessage(text, tool_call_id=tc["id"], name=name))
+                continue
+            refusal = "already called with these arguments. Try something else"
         elif looked[near_key(name, norm)] >= s.max_near_repeats:
             counters["near_repeats_refused"] += 1
             refusal = (f"already looked at this {looked[near_key(name, norm)]} times with only the "
@@ -327,14 +360,15 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
         history.append(record)
         replies.append(ToolMessage(text, tool_call_id=tc["id"], name=name))
 
+    # A round that asked for tool calls but ran none brought nothing new.
+    idle = state.get("idle_rounds", 0) + 1 if asked and made == made_before else 0
     update = {"messages": replies, "tool_history": history, "hypotheses": hypotheses,
-              "counters": counters}
-    repeated = counters["repeats_refused"] + counters["near_repeats_refused"]
+              "counters": counters, "idle_rounds": idle}
     if made >= s.max_tool_calls:
         update["stop_reason"] = f"tool-call limit reached ({s.max_tool_calls})"
-    elif repeated >= s.max_repeats:
+    elif idle >= s.max_repeats:
         update["stop_reason"] = (f"stopped: the agent kept asking for calls it had already made "
-                                 f"({repeated} refused)")
+                                 f"({idle} rounds in a row with nothing new)")
     return update
 
 

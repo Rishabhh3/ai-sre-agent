@@ -97,9 +97,9 @@ The investigation stops at the first limit reached. `conclude` still makes its o
 | Tokens | `AGENT_TOKEN_BUDGET` | 60000 |
 | Cost | `AGENT_COST_BUDGET_USD` (0 = none) | $0.25 |
 | Time | `AGENT_MAX_MINUTES` | 20 |
-| Exact repeat | always refused | |
+| Exact repeat | not run again: the earlier result is returned | |
 | Near repeat (same call, only the time window changed) | `Settings.max_near_repeats` | 2 allowed |
-| Stuck in a loop (refused repeats) | `Settings.max_repeats` | stop after 3 |
+| Stuck in a loop (rounds in a row that run nothing new) | `Settings.max_repeats` | stop after 3 |
 | Dry run | `AGENT_DRY_RUN=1` | off |
 
 How cost is computed (`agent/cost.py`):

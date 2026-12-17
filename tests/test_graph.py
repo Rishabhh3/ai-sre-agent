@@ -222,14 +222,43 @@ def test_call_without_hypothesis_is_refused_and_not_run():
     assert update["counters"]["missing_hypothesis"] == 1
 
 
-def test_repeat_of_a_triage_call_is_refused():
+def test_repeat_of_a_triage_call_returns_the_earlier_result():
     tools = FakeTools()
     # get_recent_changes() with no args is the same call triage made (default 120 min)
-    state = apply(triaged(tools), {"messages": [ai_call("get_recent_changes")]})
+    state = triaged(tools)
+    state = apply(state, {"messages": [ai_call("get_recent_changes")]})
     update = run(g.act(state, tools.toolbox, settings()))
-    assert update["messages"][0].content.startswith("Refused: already called with these arguments")
+    reply = update["messages"][0].content
+    assert reply.startswith("Already called with these arguments, so it was not run again")
+    assert state["triage"]["get_recent_changes"] in reply
     assert update["counters"]["repeats_refused"] == 1
-    assert len(tools.calls) == 2
+    assert update["tool_history"][-1]["outcome"].startswith("refused: repeat")
+    assert len(tools.calls) == 2  # not run again
+
+
+def test_repeat_of_an_older_call_returns_its_result_even_after_it_left_the_context():
+    tools = FakeTools()
+    state = apply(triaged(tools), {"messages": [ai_call("query_metrics", service="svc-a")]})
+    state = apply(state, run(g.act(state, tools.toolbox, settings())))
+    first = state["messages"][-1].content
+    state = apply(state, {"messages": [ai_call("query_metrics", "again", "c2", service="svc-a")]})
+    update = run(g.act(state, tools.toolbox, settings()))
+    assert first in update["messages"][0].content
+    assert len(tools.calls) == 3
+
+
+def test_repeats_spread_between_new_calls_do_not_stop_the_investigation():
+    tools = FakeTools()
+    state = triaged(tools)
+    for i, service in enumerate(("svc-a", "svc-b", "svc-c")):
+        repeat = ai_call("get_recent_changes", "again", f"r{i}")
+        new = ai_call("query_metrics", "new", f"n{i}", service=service)
+        both = repeat.model_copy(update={"tool_calls": repeat.tool_calls + new.tool_calls})
+        state = apply(state, {"messages": [both]})
+        state = apply(state, run(g.act(state, tools.toolbox, settings(max_repeats=3))))
+    assert state["counters"]["repeats_refused"] == 3
+    assert not state.get("stop_reason")
+    assert state["idle_rounds"] == 0
 
 
 def test_repeat_with_blank_arguments_is_still_a_repeat():
@@ -489,5 +518,5 @@ def test_repeating_refused_calls_stops_the_investigation():
         state = apply(state, {"messages": [ai_call("get_recent_changes", "again", f"c{i}")]})
         state = apply(state, run(g.act(state, tools.toolbox, settings(max_repeats=3))))
     assert state["stop_reason"] == ("stopped: the agent kept asking for calls it had already made "
-                                    "(3 refused)")
+                                    "(3 rounds in a row with nothing new)")
     assert g.after_act(state) == "conclude"
