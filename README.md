@@ -2,6 +2,8 @@
 
 An LLM-powered on-call engineer for microservices. It takes an alert, investigates it with read-only observability tools, finds the root cause, and proposes a fix. A person approves the fix before anything changes. The agent then applies it, checks that the service recovered, and writes an incident report.
 
+**[Interactive project overview →](https://rishabhh3.github.io/ai-sre-agent/)**: the architecture, design decisions and alternatives, a step-by-step investigation, and the benchmark results with charts (source in [`doc/`](doc/)).
+
 It is built on [LangGraph](https://langchain-ai.github.io/langgraph/) and talks to its tools over the [Model Context Protocol](https://modelcontextprotocol.io). It is developed and evaluated against the [OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) (the "Astronomy Shop", about 25 services), using Prometheus metrics, Jaeger traces and Docker.
 
 ```
@@ -235,6 +237,7 @@ llm_eval/
   run.py          replays incidents to a model; grade.py grades each run
   judge.py        LLM-as-judge; summarize.py builds the tables
 datasets/incidents/     recorded snapshots (gzipped JSON)
+doc/                    interactive project overview page (GitHub Pages)
 docs/
   architecture.md       approvals, saved progress, limits, tracing, reports
   results/evaluation.md evaluation results and lessons

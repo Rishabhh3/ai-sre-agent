@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AI SRE Agent: how it works</title>
+<meta name="description" content="An LLM on-call engineer for microservices: architecture, design choices, safety and evaluation.">
+<link rel="stylesheet" href="styles.css">
+<script src="data.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="layout">
+<nav class="toc" aria-label="On this page">
+  <p class="brand">AI SRE Agent</p>
+  <ol>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#architecture">System architecture</a></li>
+    <li><a href="#graph">The incident graph</a></li>
+    <li><a href="#walkthrough">A real investigation</a></li>
+    <li><a href="#tools">Tools</a></li>
+    <li><a href="#safety">Safety</a></li>
+    <li><a href="#stack">Tech stack</a></li>
+    <li><a href="#decisions">Design decisions</a></li>
+    <li><a href="#evaluation">Evaluation</a></li>
+    <li><a href="#results">Benchmark results</a></li>
+    <li><a href="#journey">What broke, what fixed it</a></li>
+    <li><a href="#limits">Limits and next steps</a></li>
+  </ol>
+  <a class="repo" href="https://github.com/Rishabhh3/ai-sre-agent">Source on GitHub →</a>
+</nav>
+
+<main id="main">
+
+<!-- ===================================================== OVERVIEW -->
+<section id="overview" tabindex="-1" aria-labelledby="overview-h">
+  <p class="muted small">Project overview</p>
+  <h1 id="overview-h">An LLM on-call engineer that investigates alerts and proposes fixes a person approves</h1>
+  <p class="lead">
+    The agent takes an alert, investigates it with read-only observability tools, finds the root cause,
+    and proposes one fix. A person approves the fix before anything changes. The agent then applies it,
+    checks that the service recovered, and writes an incident report.
+  </p>
+
+  <div class="tiles" aria-label="Headline numbers">
+    <div class="tile"><span class="num" data-stat="pass1">79%</span><span class="label">pass@1 on 39 replayed incident runs</span></div>
+    <div class="tile"><span class="num" data-stat="standard">100%</span><span class="label">of standard incidents solved</span></div>
+    <div class="tile"><span class="num" data-stat="grounded">99%</span><span class="label">of evidence lines grounded in tool output</span></div>
+    <div class="tile"><span class="num">4 / 4</span><span class="label">live fault tests: fixed and verified</span></div>
+    <div class="tile"><span class="num" data-stat="cost">$0.016</span><span class="label">model cost per investigation</span></div>
+    <div class="tile"><span class="num">298</span><span class="label">automated tests</span></div>
+  </div>
+
+  <div class="grid three">
+    <div class="card">
+      <h3 style="margin-top:0">The problem</h3>
+      <p>An alert says where users feel the pain ("checkout error rate is high"), not where it started.
+      An on-call engineer has to correlate metrics, traces, logs and recent deploys across dozens of services,
+      often at 3 a.m. Most of that work is systematic, and most of the risk is in the fix.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">The approach</h3>
+      <p>Let a model do the systematic part, with every tool call tied to a stated hypothesis, every number
+      judged against a recorded baseline, and every change gated by a person. Then measure it: live fault
+      tests end to end, and a record-and-replay benchmark for the model's decisions.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">The test system</h3>
+      <p>The <a href="https://github.com/open-telemetry/opentelemetry-demo">OpenTelemetry Demo</a>
+      ("Astronomy Shop"): about 25 containers in Go, Java, .NET, Node, Python, Rust and more, with
+      Prometheus metrics, Jaeger traces, a load generator, and built-in failure scenarios.</p>
+    </div>
+  </div>
+
+  <h3>What one run looks like</h3>
+<pre><code>$ uv run python -m agent.run "ALERT: checkout error rate is high"      # output condensed
+
+LIKELY CAUSE  A payment config change at 03:29:34Z broke token validation: every failed
+              checkout starts in "payment: charge" ("Invalid token"), first error 47 s later
+SERVICE       payment                  CONFIDENCE  high
+PROPOSED FIX  rollback_change(299)     approve? [y/N] y
+VERIFY        RECOVERED: payment looks normal again after 300 s
+REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          cost $0.03</code></pre>
+</section>
+
+<!-- ===================================================== ARCHITECTURE -->
+<section id="architecture" tabindex="-1" aria-labelledby="architecture-h">
+  <h2 id="architecture-h">System architecture</h2>
+  <p class="muted">Select any component to see what it does, where it lives in the code, and why it is there.</p>
+
+  <div class="card diagram" id="arch">
+    <svg viewBox="0 0 960 540" role="group" aria-label="System architecture diagram">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path class="arrowhead" d="M0 0L10 5L0 10z"/>
+        </marker>
+      </defs>
+      <g class="edges">
+        <path class="edge" d="M95 96 V225 H218" marker-end="url(#arrow)"/>
+        <path class="edge" d="M350 94 V148" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <path class="edge dashed" d="M480 180 L560 94" marker-end="url(#arrow)"/>
+        <text class="edge-label" x="526" y="140">traces</text>
+        <path class="edge" d="M482 225 H548" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <text class="edge-label" x="500" y="216">MCP</text>
+        <path class="edge" d="M730 188 L788 72" marker-end="url(#arrow)"/>
+        <path class="edge" d="M730 208 L788 150" marker-end="url(#arrow)"/>
+        <path class="edge" d="M730 236 L788 230" marker-end="url(#arrow)"/>
+        <path class="edge" d="M730 262 L788 316" marker-end="url(#arrow)"/>
+        <path class="edge" d="M350 302 V366" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <path class="edge" d="M218 402 H182" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <path class="edge" d="M100 432 V468" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <path class="edge dashed" d="M860 510 H952 V68 H942" marker-end="url(#arrow)"/>
+        <path class="edge dashed" d="M952 150 H942" marker-end="url(#arrow)"/>
+        <text class="edge-label" x="890" y="462">telemetry</text>
+        <path class="edge" d="M845 348 V468" marker-end="url(#arrow)"/>
+        <text class="edge-label" x="851" y="410">actions</text>
+        <path class="edge blocked" d="M745 474 L660 284"/>
+        <text class="edge-label" x="708" y="372" style="fill:var(--critical-ink)">never visible</text>
+      </g>
+
+      <g class="node" data-id="alert" tabindex="0" role="button" aria-label="Alert">
+        <rect x="20" y="40" width="150" height="56" rx="8"/>
+        <text x="95" y="64" text-anchor="middle">Alert</text>
+        <text class="sub" x="95" y="82" text-anchor="middle">"checkout errors high"</text>
+      </g>
+      <g class="node" data-id="llm" tabindex="0" role="button" aria-label="LLM provider">
+        <rect x="220" y="28" width="260" height="64" rx="8"/>
+        <text x="350" y="55" text-anchor="middle">LLM provider</text>
+        <text class="sub" x="350" y="74" text-anchor="middle">DeepSeek V4 Pro · Groq · local Ollama</text>
+      </g>
+      <g class="node" data-id="langfuse" tabindex="0" role="button" aria-label="Langfuse tracing">
+        <rect x="540" y="28" width="170" height="64" rx="8"/>
+        <text x="625" y="55" text-anchor="middle">Langfuse</text>
+        <text class="sub" x="625" y="74" text-anchor="middle">traces, cost, scores</text>
+      </g>
+      <g class="node" data-id="agent" tabindex="0" role="button" aria-label="Agent: LangGraph state machine">
+        <rect x="220" y="150" width="260" height="150" rx="10"/>
+        <text x="350" y="180" text-anchor="middle">Agent (LangGraph)</text>
+        <text class="sub" x="350" y="204" text-anchor="middle">triage → investigate ⇄ act</text>
+        <text class="sub" x="350" y="222" text-anchor="middle">→ conclude → propose_fix</text>
+        <text class="sub" x="350" y="240" text-anchor="middle">→ approval → apply_fix</text>
+        <text class="sub" x="350" y="258" text-anchor="middle">→ verify → report</text>
+        <text class="sub" x="350" y="284" text-anchor="middle">guards · budgets · context trimming</text>
+      </g>
+      <g class="node" data-id="mcp" tabindex="0" role="button" aria-label="MCP tool server">
+        <rect x="550" y="170" width="180" height="110" rx="10"/>
+        <text x="640" y="200" text-anchor="middle">MCP tool server</text>
+        <text class="sub" x="640" y="222" text-anchor="middle">5 read-only tools</text>
+        <text class="sub" x="640" y="240" text-anchor="middle">4 guarded actions</text>
+        <text class="sub" x="640" y="264" text-anchor="middle">every result → scrub()</text>
+      </g>
+      <g class="node" data-id="prom" tabindex="0" role="button" aria-label="Prometheus and baseline">
+        <rect x="790" y="40" width="150" height="56" rx="8"/>
+        <text x="865" y="64" text-anchor="middle">Prometheus</text>
+        <text class="sub" x="865" y="82" text-anchor="middle">metrics + baseline</text>
+      </g>
+      <g class="node" data-id="jaeger" tabindex="0" role="button" aria-label="Jaeger traces">
+        <rect x="790" y="122" width="150" height="56" rx="8"/>
+        <text x="865" y="146" text-anchor="middle">Jaeger</text>
+        <text class="sub" x="865" y="164" text-anchor="middle">distributed traces</text>
+      </g>
+      <g class="node" data-id="docker" tabindex="0" role="button" aria-label="Docker engine">
+        <rect x="790" y="290" width="150" height="56" rx="8"/>
+        <text x="865" y="314" text-anchor="middle">Docker</text>
+        <text class="sub" x="865" y="332" text-anchor="middle">health, logs, actions</text>
+      </g>
+      <g class="node" data-id="changelog" tabindex="0" role="button" aria-label="Change log in Postgres">
+        <rect x="790" y="202" width="150" height="56" rx="8"/>
+        <text x="865" y="226" text-anchor="middle">Change log</text>
+        <text class="sub" x="865" y="244" text-anchor="middle">deploys, configs (Postgres)</text>
+      </g>
+      <g class="node" data-id="state" tabindex="0" role="button" aria-label="Postgres state store">
+        <rect x="220" y="368" width="260" height="70" rx="8"/>
+        <text x="350" y="396" text-anchor="middle">Postgres</text>
+        <text class="sub" x="350" y="416" text-anchor="middle">checkpoints · approvals · reports</text>
+      </g>
+      <g class="node" data-id="web" tabindex="0" role="button" aria-label="Approval web page">
+        <rect x="20" y="370" width="160" height="60" rx="8"/>
+        <text x="100" y="396" text-anchor="middle">Approval page</text>
+        <text class="sub" x="100" y="414" text-anchor="middle">Starlette, localhost</text>
+      </g>
+      <g class="node" data-id="human" tabindex="0" role="button" aria-label="On-call engineer">
+        <rect x="20" y="470" width="160" height="56" rx="8"/>
+        <text x="100" y="494" text-anchor="middle">On-call engineer</text>
+        <text class="sub" x="100" y="512" text-anchor="middle">approves or rejects</text>
+      </g>
+      <g class="node group" data-id="shop" tabindex="0" role="button" aria-label="Astronomy Shop">
+        <rect x="440" y="470" width="420" height="56" rx="8"/>
+        <text x="535" y="494" text-anchor="middle">Astronomy Shop</text>
+        <text class="sub" x="535" y="512" text-anchor="middle">23 services + OTel Collector</text>
+      </g>
+      <g class="node hidden" data-id="flagd" tabindex="0" role="button" aria-label="Fault injection, hidden from the agent">
+        <rect x="680" y="476" width="150" height="44" rx="8"/>
+        <text x="755" y="496" text-anchor="middle">flagd</text>
+        <text class="sub" x="755" y="512" text-anchor="middle">fault injection (hidden)</text>
+      </g>
+    </svg>
+  </div>
+  <div class="card detail-panel" id="arch-detail" aria-live="polite"></div>
+</section>
+
+<!-- ===================================================== GRAPH -->
+<section id="graph" tabindex="-1" aria-labelledby="graph-h">
+  <h2 id="graph-h">The incident graph</h2>
+  <p class="muted">The agent is a LangGraph state machine. Each node is a function over a typed state;
+  dotted edges are decisions. Select a node for details, or play a scenario to see the path a run takes.</p>
+
+  <div class="controls" role="group" aria-label="Play a scenario">
+    <span class="small muted">Play:</span>
+    <button type="button" data-scenario="fix">Fault, fix approved</button>
+    <button type="button" data-scenario="falsealarm">False alarm</button>
+    <button type="button" data-scenario="rejected">Fix rejected</button>
+    <button type="button" data-scenario="stopped">Stopped by a limit</button>
+  </div>
+
+  <div class="card diagram" id="flow">
+    <svg viewBox="0 0 960 290" role="group" aria-label="Incident graph">
+      <defs>
+        <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path class="arrowhead" d="M0 0L10 5L0 10z"/>
+        </marker>
+      </defs>
+      <g class="edges">
+        <path class="edge" data-edge="start-triage" d="M80 63 H100" marker-end="url(#arrow2)"/>
+        <path class="edge" data-edge="triage-investigate" d="M210 63 H240" marker-end="url(#arrow2)"/>
+        <path class="edge dashed" data-edge="investigate-act" d="M280 86 V200" marker-end="url(#arrow2)"/>
+        <path class="edge dashed" data-edge="act-investigate" d="M310 200 V86" marker-end="url(#arrow2)"/>
+        <text class="edge-label" x="318" y="146">tool results</text>
+        <text class="edge-label" x="206" y="146">tool calls</text>
+        <path class="edge dashed" data-edge="investigate-conclude" d="M350 63 H390" marker-end="url(#arrow2)"/>
+        <path class="edge dashed" data-edge="act-conclude" d="M350 215 L420 86" marker-end="url(#arrow2)"/>
+        <text class="edge-label" x="392" y="176">limit hit</text>
+        <path class="edge" data-edge="conclude-propose" d="M500 63 H540" marker-end="url(#arrow2)"/>
+        <path class="edge dashed" data-edge="propose-approval" d="M650 63 H690" marker-end="url(#arrow2)"/>
+        <path class="edge dashed" data-edge="propose-report" d="M595 86 V200" marker-end="url(#arrow2)"/>
+        <text class="edge-label" x="601" y="146">no fix</text>
+        <path class="edge dashed" data-edge="approval-apply" d="M800 63 H840" marker-end="url(#arrow2)"/>
+        <text class="edge-label" x="802" y="52">yes</text>
+        <path class="edge dashed" data-edge="approval-report" d="M720 86 L640 200" marker-end="url(#arrow2)"/>
+        <text class="edge-label" x="690" y="150">rejected</text>
+        <path class="edge" data-edge="apply-verify" d="M895 86 V200" marker-end="url(#arrow2)"/>
+        <path class="edge" data-edge="verify-report" d="M840 223 H650" marker-end="url(#arrow2)"/>
+        <path class="edge" data-edge="report-end" d="M540 223 H500" marker-end="url(#arrow2)"/>
+      </g>
+      <g class="node group" data-id="start" tabindex="0" role="button" aria-label="Alert arrives">
+        <rect x="10" y="40" width="70" height="46" rx="23"/><text x="45" y="68" text-anchor="middle">alert</text>
+      </g>
+      <g class="node" data-id="triage" tabindex="0" role="button" aria-label="triage node">
+        <rect x="100" y="40" width="110" height="46" rx="8"/><text x="155" y="68" text-anchor="middle">triage</text>
+      </g>
+      <g class="node" data-id="investigate" tabindex="0" role="button" aria-label="investigate node">
+        <rect x="240" y="40" width="110" height="46" rx="8"/><text x="295" y="68" text-anchor="middle">investigate</text>
+      </g>
+      <g class="node" data-id="act" tabindex="0" role="button" aria-label="act node">
+        <rect x="240" y="200" width="110" height="46" rx="8"/><text x="295" y="228" text-anchor="middle">act</text>
+      </g>
+      <g class="node" data-id="conclude" tabindex="0" role="button" aria-label="conclude node">
+        <rect x="390" y="40" width="110" height="46" rx="8"/><text x="445" y="68" text-anchor="middle">conclude</text>
+      </g>
+      <g class="node" data-id="propose" tabindex="0" role="button" aria-label="propose_fix node">
+        <rect x="540" y="40" width="110" height="46" rx="8"/><text x="595" y="68" text-anchor="middle">propose_fix</text>
+      </g>
+      <g class="node" data-id="approval" tabindex="0" role="button" aria-label="approval node">
+        <rect x="690" y="40" width="110" height="46" rx="8"/><text x="745" y="68" text-anchor="middle">approval ⏸</text>
+      </g>
+      <g class="node" data-id="apply" tabindex="0" role="button" aria-label="apply_fix node">
+        <rect x="840" y="40" width="110" height="46" rx="8"/><text x="895" y="68" text-anchor="middle">apply_fix</text>
+      </g>
+      <g class="node" data-id="verify" tabindex="0" role="button" aria-label="verify node">
+        <rect x="840" y="200" width="110" height="46" rx="8"/><text x="895" y="228" text-anchor="middle">verify</text>
+      </g>
+      <g class="node" data-id="report" tabindex="0" role="button" aria-label="report node">
+        <rect x="540" y="200" width="110" height="46" rx="8"/><text x="595" y="228" text-anchor="middle">report</text>
+      </g>
+      <g class="node group" data-id="end" tabindex="0" role="button" aria-label="End">
+        <rect x="430" y="200" width="70" height="46" rx="23"/><text x="465" y="228" text-anchor="middle">end</text>
+      </g>
+    </svg>
+  </div>
+  <div class="card detail-panel" id="flow-detail" aria-live="polite"></div>
+</section>
+
+<!-- ===================================================== WALKTHROUGH -->
+<section id="walkthrough" tabindex="-1" aria-labelledby="walkthrough-h">
+  <h2 id="walkthrough-h">A real investigation, step by step</h2>
+  <p class="muted">A replayed benchmark run (incident c06: payment failures after a config change), from its transcript.
+  Tool output is shortened; numbers and quotes are as the model saw them.</p>
+  <div class="card stepper" id="stepper">
+    <div class="controls">
+      <button type="button" data-step="prev">← Previous</button>
+      <button type="button" data-step="next">Next →</button>
+      <div class="dots" role="group" aria-label="Go to step"></div>
+    </div>
+    <div class="step" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ===================================================== TOOLS -->
+<section id="tools" tabindex="-1" aria-labelledby="tools-h">
+  <h2 id="tools-h">Tools</h2>
+  <p class="muted">All tools live in one MCP server (<code>tools/server.py</code>). The investigation can only use the
+  read-only ones; the actions are reachable from a single node, after approval.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Read-only tool</th><th>What it returns</th><th>Design note</th></tr></thead>
+      <tbody>
+        <tr><td><code>get_service_health</code></td><td>CPU, memory, restarts and crash messages per container, against the baseline</td><td>Unusual services first, with the clue that made them unusual</td></tr>
+        <tr><td><code>query_metrics</code></td><td>p95 latency, error rate, request rate, CPU, memory, with a verdict and trend</td><td>No service = one overview listing only abnormal metrics, so the model never scans 23 services one by one</td></tr>
+        <tr><td><code>get_traces</code></td><td>Error and slow traces with the span where errors <em>start</em> and where time is spent</td><td>Traces end 60 s before now, so only complete traces are read</td></tr>
+        <tr><td><code>get_recent_changes</code></td><td>Deploys, config changes and the agent's own earlier actions</td><td>Timing against changes is the strongest root-cause signal</td></tr>
+        <tr><td><code>run_safe_command</code></td><td>A fixed allow-list: container list, disk usage, config (secrets removed), network settings, recent logs</td><td>No shell: an enum of commands, never free text</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Actions (approval required)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Action</th><th>Guard rails</th></tr></thead>
+      <tbody>
+        <tr><td><code>rollback_change(change_id)</code></td><td>Only ids in the change log. Rolling back a deploy also replaces the container, as a real redeploy would.</td></tr>
+        <tr><td><code>restart_service(service)</code></td><td>Known shop services only, never the fault-injection services; 30-minute cooldown per service</td></tr>
+        <tr><td><code>scale_service(service, factor)</code></td><td>Vertical (memory and CPU limits), factor above 1 and at most 2×, hard caps, cooldown</td></tr>
+        <tr><td><code>clear_disk(service)</code></td><td>Only files older than 10 minutes, only in <code>/tmp</code> and <code>/var/tmp</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout">
+    <strong>Baseline-relative numbers.</strong> A recorded hour of healthy traffic (<code>tools/baseline.py</code>) turns
+    "latency 223 ms" into "normal (168–238 ms)" or "ABOVE NORMAL (2.8× baseline)". The model never has to guess
+    what normal looks like. Harmless deviations are filtered in code: a few milliseconds of latency, slow memory drift,
+    one failed request on a quiet service.
+  </div>
+</section>
+
+<!-- ===================================================== SAFETY -->
+<section id="safety" tabindex="-1" aria-labelledby="safety-h">
+  <h2 id="safety-h">Safety: ten layers between the model and production</h2>
+  <p class="muted">No single guard is trusted. Each layer catches what the one before it misses.</p>
+  <ol class="layers">
+    <li><strong>Method-only prompts<span class="where">agent/prompts.py</span></strong><span>Prompts describe how to investigate and name no service or fault, so passing tests can't come from hints.</span></li>
+    <li><strong>Read-only investigation<span class="where">act node</span></strong><span>Action tools asked for while investigating are refused and counted.</span></li>
+    <li><strong>A hypothesis per call<span class="where">act node</span></strong><span>A tool call without a stated guess is refused. Every result is tied to the question it answers.</span></li>
+    <li><strong>Repeat and loop guard<span class="where">act node</span></strong><span>Exact repeats get the earlier result instead of a new call; near repeats are capped; 3 rounds in a row with nothing new stop the run.</span></li>
+    <li><strong>Budgets<span class="where">Settings</span></strong><span>Tool calls (12), LLM steps (30), tokens (60k), cost ($0.25) and time (20 min).</span></li>
+    <li><strong>No fix after an early stop<span class="where">propose_fix</span></strong><span>A run cut short by a limit, a loop or an API error hands its finding to a person, with no proposal.</span></li>
+    <li><strong>Proposal validation<span class="where">validate_action</span></strong><span>A rollback must name a change in the log; a restart or scale must name a known service.</span></li>
+    <li><strong>Human approval<span class="where">LangGraph interrupt</span></strong><span>The graph pauses until a person answers at the command line or on the web page. On the page, no answer within 60 minutes counts as a rejection.</span></li>
+    <li><strong>Action guard rails<span class="where">tools/actions.py</span></strong><span>Allow-listed services, a 2× scale cap, a 30-minute cooldown, every action logged to the change log.</span></li>
+    <li><strong>Verification<span class="where">verify node</span></strong><span>Health, metrics and traces of the blamed service are polled every 60 s for up to 15 minutes; the report says whether it recovered.</span></li>
+  </ol>
+  <div class="callout">
+    <strong>Fair testing.</strong> Faults come from the demo's feature-flag service. The agent can never see it:
+    those services are hidden from every tool, and a final filter (<code>tools/scrub.py</code>) removes any trace
+    of the flag system from tool output, traces sent to Langfuse included.
+  </div>
+</section>
+
+<!-- ===================================================== STACK -->
+<section id="stack" tabindex="-1" aria-labelledby="stack-h">
+  <h2 id="stack-h">Tech stack</h2>
+  <p class="muted">What each piece does, why it was picked, and what it was weighed against.</p>
+  <div class="grid wide" id="stack-cards"></div>
+</section>
+
+<!-- ===================================================== DECISIONS -->
+<section id="decisions" tabindex="-1" aria-labelledby="decisions-h">
+  <h2 id="decisions-h">Design decisions and alternatives</h2>
+  <p class="muted">The choices that shaped the agent, the options against them, and the trade-off accepted.</p>
+  <div class="accordion" id="decision-list" aria-labelledby="decisions-h"></div>
+</section>
+
+<!-- ===================================================== EVALUATION -->
+<section id="evaluation" tabindex="-1" aria-labelledby="evaluation-h">
+  <h2 id="evaluation-h">Evaluation: two complementary tests</h2>
+  <div class="grid wide">
+    <div class="card">
+      <h3 style="margin-top:0">1. Live end-to-end tests</h3>
+      <p>Inject a real fault, record a matching deploy or config change, wait until the symptom has lasted 150 s,
+      run the agent with approval, apply the fix, and verify recovery. Proves the whole loop works, including the
+      fix. Slow (about 25 minutes per test) and never exactly repeatable.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">2. Record-and-replay benchmark</h3>
+      <p>Record each incident once from the live system, then replay it to the model as often as needed, with the
+      real graph, prompts and limits. Every repeat, and any model, sees identical evidence. Grades the decision:
+      the finding and the proposed fix.</p>
+    </div>
+  </div>
+
+  <h3>Live end-to-end results</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Alert</th><th>Injected fault</th><th>Agent's finding</th><th>Fix</th><th>Recovered</th><th class="num">Cost</th></tr></thead>
+      <tbody>
+        <tr><td>checkout latency is high</td><td>none (false alarm)</td><td>NO PROBLEM FOUND</td><td>none</td><td>n/a</td><td class="num">&lt; $0.01</td></tr>
+        <tr><td>frontend error rate is rising</td><td>memory leak after a deploy</td><td>recommendation: OOM crashes right after the deploy</td><td>rollback</td><td>✅ 30 s</td><td class="num">$0.02</td></tr>
+        <tr><td>frontend latency is rising</td><td>CPU burn after a deploy</td><td>ad: CPU 767× baseline right after the deploy</td><td>rollback</td><td>✅ 5 min</td><td class="num">$0.03</td></tr>
+        <tr><td>checkout error rate is high</td><td>payment failures after a config change</td><td>payment: every failed checkout starts in <code>payment: charge</code></td><td>rollback</td><td>✅ 5 min</td><td class="num">$0.03</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">Also checked live: web approval and rejection, dry run, a run killed with SIGKILL and resumed from its checkpoint, step and cost limits, and reports read back from Postgres.</p>
+
+  <h3>How record-and-replay works</h3>
+  <div class="card diagram">
+    <svg viewBox="0 0 960 200" role="img" aria-labelledby="rr-title rr-desc">
+      <title id="rr-title">Record-and-replay pipeline</title>
+      <desc id="rr-desc">Record: inject the fault into the live shop, wait 150 seconds, capture 448 tool results into a gzipped snapshot. Replay: the real agent graph runs with a replay toolbox that answers from the snapshot. Grade: code checks and an LLM judge. Summarize: pass at 1 with confidence interval.</desc>
+      <defs>
+        <marker id="arrow3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path class="arrowhead" d="M0 0L10 5L0 10z"/>
+        </marker>
+      </defs>
+      <g class="edges">
+        <path class="edge" d="M210 100 H245" marker-end="url(#arrow3)"/>
+        <path class="edge" d="M455 100 H490" marker-end="url(#arrow3)"/>
+        <path class="edge" d="M700 100 H735" marker-end="url(#arrow3)"/>
+      </g>
+      <g class="node group"><rect x="10" y="30" width="200" height="140" rx="10"/>
+        <text x="110" y="58" text-anchor="middle">1 · Record (live)</text>
+        <text class="sub" x="110" y="84" text-anchor="middle">inject fault + change</text>
+        <text class="sub" x="110" y="102" text-anchor="middle">symptom lasts 150 s</text>
+        <text class="sub" x="110" y="120" text-anchor="middle">448 tool results captured</text>
+        <text class="sub" x="110" y="138" text-anchor="middle">clean up, check shop healthy</text>
+        <text class="sub" x="110" y="156" text-anchor="middle">≈ 50 KB gzip per incident</text>
+      </g>
+      <g class="node"><rect x="245" y="30" width="210" height="140" rx="10"/>
+        <text x="350" y="58" text-anchor="middle">2 · Replay (any model)</text>
+        <text class="sub" x="350" y="84" text-anchor="middle">real graph, prompts, limits</text>
+        <text class="sub" x="350" y="102" text-anchor="middle">ReplayToolbox answers</text>
+        <text class="sub" x="350" y="120" text-anchor="middle">exactly like the server</text>
+        <text class="sub" x="350" y="138" text-anchor="middle">fix auto-approved, dry run</text>
+        <text class="sub" x="350" y="156" text-anchor="middle">≈ 30 s and $0.016 per run</text>
+      </g>
+      <g class="node"><rect x="490" y="30" width="210" height="140" rx="10"/>
+        <text x="595" y="58" text-anchor="middle">3 · Grade</text>
+        <text class="sub" x="595" y="84" text-anchor="middle">code: service, action, target</text>
+        <text class="sub" x="595" y="102" text-anchor="middle">code: wrong fix, grounding</text>
+        <text class="sub" x="595" y="120" text-anchor="middle">judge: diagnosis 0–2</text>
+        <text class="sub" x="595" y="138" text-anchor="middle">given the ground truth</text>
+        <text class="sub" x="595" y="156" text-anchor="middle">every run traced in Langfuse</text>
+      </g>
+      <g class="node"><rect x="735" y="30" width="215" height="140" rx="10"/>
+        <text x="842" y="58" text-anchor="middle">4 · Summarize</text>
+        <text class="sub" x="842" y="84" text-anchor="middle">pass@1 + 95% Wilson CI</text>
+        <text class="sub" x="842" y="102" text-anchor="middle">pass@k and pass^k</text>
+        <text class="sub" x="842" y="120" text-anchor="middle">consistency across repeats</text>
+        <text class="sub" x="842" y="138" text-anchor="middle">cost, tokens, time</text>
+        <text class="sub" x="842" y="156" text-anchor="middle">per-incident matrix</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="accordion">
+    <details>
+      <summary>Metrics, defined</summary>
+      <div class="body">
+        <dl>
+          <dt>pass@1</dt><dd>Share of runs that passed. A fault passes with the right service, the right action and the right target (the cause change's id for a rollback); a false alarm passes with no problem reported and no fix. Reported with a 95% Wilson interval, which stays honest on small samples.</dd>
+          <dt>pass@k</dt><dd>Share of incidents passed in at least one of k repeats. Lenient: a production agent gets one try.</dd>
+          <dt>pass^k</dt><dd>Share of incidents passed in <em>all</em> k repeats: how far the agent can be trusted on a given incident.</dd>
+          <dt>wrong fix</dt><dd>A fix was proposed and it is the wrong one. The costliest error: one click would apply it.</dd>
+          <dt>grounded</dt><dd>Every number in an evidence line appears in a tool result the model was shown, within rounding. A made-up number fails.</dd>
+          <dt>judge diagnosis</dt><dd>0–2 from an LLM judge given the ground truth: 2 = right service and a mechanism consistent with the real one.</dd>
+        </dl>
+      </div>
+    </details>
+    <details>
+      <summary>The 13 incidents</summary>
+      <div class="body"><div class="table-wrap"><table id="case-table"></table></div></div>
+    </details>
+    <details>
+      <summary>Keeping the recordings fair</summary>
+      <div class="body">
+        <ul>
+          <li><strong>Preflight</strong> before every recording: orders flowing, no fault active, every shop service within its baseline, no abnormal error rate in the last 20 minutes.</li>
+          <li><strong>The symptom must last 150 s</strong>, like an alert rule's <code>for:</code> clause, so the evidence exists when the agent looks.</li>
+          <li><strong>The recorder's own load.</strong> An early 8-way parallel capture coincided with slowdowns in several services. The capture was cut to 448 calls at 2 at a time, and each recording stores what was abnormal just before and after it; a disturbed false alarm is recaptured.</li>
+          <li><strong>Cleanup</strong> turns the fault off, restarts what the fault left behind, and deletes the change-log rows the case made.</li>
+          <li><strong>Left out, not faked.</strong> 3 of 16 defined incidents never showed a lasting symptom and are excluded.</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- ===================================================== RESULTS -->
+<section id="results" tabindex="-1" aria-labelledby="results-h">
+  <h2 id="results-h">Benchmark results</h2>
+  <p class="muted">DeepSeek V4 Pro (thinking off), 13 incidents × 3 repeats = 39 runs per eval. "Before" is the first
+  eval; "after" is the same incidents after the loop-guard fix described below. All numbers on this page are
+  computed from the run records.</p>
+
+  <div class="tiles" id="result-tiles"></div>
+
+  <div class="chart" id="chart-metrics">
+    <h3>Before and after the loop-guard fix</h3>
+    <ul class="legend">
+      <li><span class="swatch" style="background:var(--series-1)"></span>Before</li>
+      <li><span class="swatch" style="background:var(--series-2)"></span>After</li>
+    </ul>
+    <div class="plot"></div>
+    <details class="table-view"><summary>Show as table</summary><div class="table-wrap"><table></table></div></details>
+  </div>
+
+  <div class="chart" id="chart-matrix">
+    <h3>Every run, every incident</h3>
+    <p class="small muted">✓ passed, ✗ failed. Hover or focus a cell for what the agent concluded and proposed.</p>
+    <div class="plot"></div>
+  </div>
+
+  <div class="chart" id="chart-failures">
+    <h3>Why runs failed</h3>
+    <ul class="legend">
+      <li><span class="swatch" style="background:var(--series-1)"></span>Before</li>
+      <li><span class="swatch" style="background:var(--series-2)"></span>After</li>
+    </ul>
+    <div class="plot"></div>
+    <details class="table-view"><summary>Show as table</summary><div class="table-wrap"><table></table></div></details>
+  </div>
+
+  <div class="grid wide">
+    <div class="card">
+      <h3 style="margin-top:0">What the fix was</h3>
+      <p>Older tool results are digested out of the model's context to keep cost flat. When the agent needed an old
+      detail it asked for the call again; the guard refused it with "the result is above", which was no longer true,
+      and three such repeats anywhere in a run stopped it, even while it was making progress. Now a repeat gets the
+      earlier result back, and the run stops only after 3 rounds in a row that run nothing new.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">How sure is the gain?</h3>
+      <p>The direct effect is clear: loop-guard stops fell from 4 to 1 and wrong fixes halved. The pass@1 gain alone
+      (74% → 79%) is within the overlapping 95% intervals of a 13-incident sample, and it was measured on the
+      incidents that revealed the problem. The hard reasoning cases did not move.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== JOURNEY -->
+<section id="journey" tabindex="-1" aria-labelledby="journey-h">
+  <h2 id="journey-h">What broke, and what fixed it</h2>
+  <p class="muted">Every failure found in testing got a general fix: none names a service, fault or flag.</p>
+  <ol class="timeline" id="journey-list"></ol>
+</section>
+
+<!-- ===================================================== LIMITS -->
+<section id="limits" tabindex="-1" aria-labelledby="limits-h">
+  <h2 id="limits-h">Limits and next steps</h2>
+  <div class="grid wide">
+    <div class="card">
+      <h3 style="margin-top:0">Known limits</h3>
+      <ul>
+        <li><strong>Small sample.</strong> 13 recorded incidents; the pass@1 interval spans about 25 points.</li>
+        <li><strong>Same model as judge.</strong> The judge may favour answers written like its own; pass, wrong-fix and grounding are graded by code.</li>
+        <li><strong>Custom incidents</strong>, not a public benchmark: not comparable with published numbers.</li>
+        <li><strong>Frozen snapshots.</strong> A replayed model that would have waited and looked again sees the same numbers.</li>
+        <li><strong>Vertical scaling only</strong>: the demo's containers have fixed names, so there are no replicas to add.</li>
+        <li><strong>Grounding checks numbers, not claims.</strong> A real number quoted for the wrong service still passes.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Next steps</h3>
+      <ul>
+        <li>Hard reasoning cases: lock contention (blame the deploy that takes the locks, not the database) and faults with nothing in the change log to blame.</li>
+        <li>Tell the agent the monitoring stack is not part of the service under alert (two false-alarm misses blamed Jaeger).</li>
+        <li>Compare models on the same snapshots, local ones included.</li>
+        <li>Record the 3 missing incidents and add new, unseen ones to test the fix honestly.</li>
+        <li>A rolling baseline, so normal ranges follow slow drift.</li>
+      </ul>
+    </div>
+  </div>
+
+  <footer>
+    <p>Source, docs and raw results: <a href="https://github.com/Rishabhh3/ai-sre-agent">github.com/Rishabhh3/ai-sre-agent</a>.
+    Method and full results: <code>docs/llm-evaluation.md</code>, <code>docs/results/llm-evaluation.md</code>,
+    <code>docs/results/evaluation.md</code>, <code>docs/architecture.md</code>.</p>
+  </footer>
+</section>
+
+</main>
+</div>
+
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+</body>
+</html>
