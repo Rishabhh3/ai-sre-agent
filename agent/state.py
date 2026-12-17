@@ -17,7 +17,7 @@ COUNTERS = (
     "retries_429",            # waits after a Groq rate-limit reply
     "retries_transient",      # waits after a timeout, dropped connection or server error
     "invalid_tool_calls",     # replies the API rejected (bad tool name or arguments)
-    "repeats_refused",        # same tool + same arguments asked twice
+    "repeats_refused",        # same tool + same arguments asked twice (not run again; the earlier result is returned)
     "near_repeats_refused",   # same call again with only the time window changed
     "missing_hypothesis",     # tool call refused because no hypothesis was stated
     "action_calls_refused",   # investigation asked for a tool it may not use
@@ -71,6 +71,7 @@ class State(TypedDict, total=False):
     usage: dict                         # tokens by kind and USD cost (agent/cost.py)
     tool_history: list[ToolCallRecord]
     counters: dict[str, int]
+    idle_rounds: int                    # tool-call rounds in a row that ran nothing new
     stop_reason: str                    # why the investigation ended
     finding: dict                       # Finding as a dict
     proposed_action: dict               # ProposedAction as a dict
