@@ -26,9 +26,9 @@ def utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def set_flag(name: str, variant: str) -> str:
+def set_flag(name: str, variant: str, confirm_timeout_s: float = 20.0) -> str:
     """Set a demo flag (edits flagd's file, then confirms flagd serves it). Returns the old variant."""
-    return flags.set_flag(name, variant)
+    return flags.set_flag(name, variant, confirm_timeout_s=confirm_timeout_s)
 
 
 def record_change(service: str, description: str, kind: str = "deploy",

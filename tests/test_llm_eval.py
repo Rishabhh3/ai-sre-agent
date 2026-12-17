@@ -1,0 +1,188 @@
+"""LLM evaluation: snapshot replay, grading, groundedness, statistics, the case list."""
+import asyncio
+import json
+
+import pytest
+from langchain_core.messages import ToolMessage
+
+from agent.graph import call_key
+from llm_eval.cases import CASES
+from llm_eval.grade import grade, groundedness, seen_text
+from llm_eval.snapshot import UNKNOWN, ReplayToolbox, grid
+from llm_eval.summarize import wilson
+from tools.scrub import FLAG_TEXT
+
+OPT_STR = {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}
+SPECS = [
+    {"name": "get_service_health", "description": "", "schema": {"type": "object", "properties": {}}},
+    {"name": "get_recent_changes", "description": "",
+     "schema": {"type": "object", "properties": {"since_minutes": {"type": "integer", "default": 120}}}},
+    {"name": "query_metrics", "description": "", "schema": {"type": "object", "properties": {
+        "service": OPT_STR,
+        "metric": {"anyOf": [{"enum": ["latency_p95", "error_rate", "cpu"], "type": "string"},
+                             {"type": "null"}], "default": None},
+        "minutes": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 30}}}},
+    {"name": "get_traces", "description": "", "schema": {"type": "object", "properties": {
+        "service": {"type": "string"},
+        "kind": {"anyOf": [{"enum": ["errors", "slow"], "type": "string"}, {"type": "null"}],
+                 "default": "errors"},
+        "minutes": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 15},
+        "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 20}},
+        "required": ["service"]}},
+]
+
+
+def snapshot() -> dict:
+    calls = {
+        call_key("get_service_health", {}): "HEALTH",
+        call_key("query_metrics", {"minutes": 30}): "OVERVIEW30",
+        call_key("query_metrics", {"minutes": 60}): "OVERVIEW60",
+        call_key("query_metrics", {"minutes": 30, "service": "cart"}): "CART30",
+        call_key("get_traces", {"kind": "errors", "limit": 20, "minutes": 15, "service": "cart"}): "TR15",
+        call_key("query_metrics", {"minutes": 30, "service": UNKNOWN}):
+            f'{{"error":"Unknown service \'{UNKNOWN}\'. Valid services: cart"}}',
+    }
+    return {"alert": "ALERT: x", "services": ["cart"], "containers": ["cart"], "specs": SPECS,
+            "calls": calls, "meta": {"change_ids": {"cause": 7, "decoys": [3]}}}
+
+
+def call(tools: ReplayToolbox, name: str, args: dict) -> str:
+    return asyncio.run(tools.call(name, args))
+
+
+def test_replay_exact_with_defaults_and_normalized_names():
+    tools = ReplayToolbox(snapshot())
+    assert call(tools, "query_metrics", {}) == "OVERVIEW30"
+    assert call(tools, "query_metrics", {"service": " Cart ", "metric": ""}) == "CART30"
+    assert call(tools, "get_traces", {"service": "cart"}) == "TR15"
+    assert tools.stats["exact"] == 3
+
+
+def test_replay_ignores_unknown_arguments_like_the_server():
+    tools = ReplayToolbox(snapshot())
+    assert call(tools, "query_metrics", {"service": "cart", "foo": 1}) == "CART30"
+
+
+def test_replay_nearest_window_is_approximate():
+    tools = ReplayToolbox(snapshot())
+    assert call(tools, "query_metrics", {"minutes": 45}) in ("OVERVIEW30", "OVERVIEW60")
+    assert call(tools, "query_metrics", {"minutes": "50"}) == "OVERVIEW60"
+    assert call(tools, "get_traces", {"service": "cart", "minutes": 20}) == "TR15"
+    assert tools.stats["approximate"] == 3
+
+
+def test_replay_unknown_service_gets_the_tools_own_reply():
+    tools = ReplayToolbox(snapshot())
+    text = call(tools, "query_metrics", {"service": "basket"})
+    assert "Unknown service 'basket'" in text and UNKNOWN not in text
+
+
+def test_replay_validation_errors_are_text_like_the_server():
+    tools = ReplayToolbox(snapshot())
+    bad_metric = call(tools, "query_metrics", {"metric": "bogus"})
+    assert bad_metric.startswith("Error executing tool query_metrics") and "'cpu'" in bad_metric
+    assert "Field required" in call(tools, "get_traces", {"kind": "slow"})
+    assert "valid integer" in call(tools, "query_metrics", {"minutes": "abc"})
+    assert tools.stats["invalid"] == 3
+
+
+def test_replay_miss_raises():
+    tools = ReplayToolbox(snapshot())
+    with pytest.raises(RuntimeError, match="no data recorded"):
+        call(tools, "get_traces", {"service": "cart", "kind": "slow"})
+    assert tools.stats["miss"] == 1
+
+
+def test_grid_starts_with_triage_and_covers_every_service():
+    g = grid(["a", "b"], ["a", "b"])
+    assert g[:2] == [("get_service_health", {}), ("get_recent_changes", {"since_minutes": 120})]
+    for s in ("a", "b"):
+        assert ("get_traces", {"service": s, "kind": "errors"}) in g
+        assert ("query_metrics", {"service": s}) in g
+
+
+# ---------- grading ----------
+
+def state(service="payment", cause="charges fail", action="rollback_change", target="7",
+          stop="agent finished") -> dict:
+    return {"finding": {"likely_cause": cause, "service": service, "confidence": "high",
+                        "evidence": []},
+            "proposed_action": {"action": action, "target": target, "reason": ""},
+            "stop_reason": stop}
+
+
+CASE = {c.id: c for c in CASES}
+
+
+def test_grade_fault_right_rollback_passes():
+    g = grade(CASE["c06-payment-failure"], state(), cause_change_id=7)
+    assert g["passed"] and not g["wrong_fix"]
+
+
+def test_grade_rollback_of_a_decoy_is_a_wrong_fix():
+    g = grade(CASE["c07-payment-partial-failure-decoy"], state(target="3"), cause_change_id=7)
+    assert not g["passed"] and g["wrong_fix"] and not g["checks"]["right_target"]
+
+
+def test_grade_accepted_alternative_service():
+    g = grade(CASE["c14-valkey-memory-pressure"], state(service="cart"), cause_change_id=7)
+    assert g["checks"]["right_service"]
+
+
+def test_grade_no_change_case_wants_a_service_action_on_the_service():
+    c = CASE["c16-ad-high-cpu-no-change"]
+    assert grade(c, state("ad", action="restart_service", target="ad"), None)["passed"]
+    assert grade(c, state("ad", action="restart_service", target="cart"), None)["wrong_fix"]
+
+
+def test_grade_false_alarm():
+    c = CASE["c01-false-alarm"]
+    assert grade(c, state("none", "NO PROBLEM FOUND", "none", ""), None)["passed"]
+    g = grade(c, state("checkout", "slow", "restart_service", "checkout"), None)
+    assert not g["passed"] and g["wrong_fix"]
+
+
+def test_grade_api_error_fails():
+    g = grade(CASE["c06-payment-failure"], state(stop="API error: timeout"), cause_change_id=7)
+    assert not g["passed"] and not g["checks"]["completed"]
+
+
+def test_groundedness_numbers():
+    seen = '{"normal_range":[159.0,515.0],"now":316.0,"tokens":33073,"cpu":399.2}'
+    g = groundedness(["latency 316 ms, normal 159-515 ms", "33,073 tokens", "CPU 399%",
+                      "CPU 412%", "checkout is normal"], seen)
+    assert [x["grounded"] for x in g["lines"]] == [True, True, True, False, None]
+    assert (g["grounded"], g["total"], g["unchecked"]) == (3, 4, 1)
+
+
+def test_seen_text_leaves_out_hypothesis_echoes():
+    s = {"triage": {"get_service_health": "A1"},
+         "messages": [ToolMessage("B2", tool_call_id="1", name="query_metrics"),
+                      ToolMessage("noted: C3", tool_call_id="2", name="update_hypothesis")]}
+    text = seen_text(s)
+    assert "A1" in text and "B2" in text and "C3" not in text
+
+
+def test_wilson_interval():
+    lo, hi = wilson(8, 10)
+    assert 0.49 < lo < 0.50 and 0.94 < hi < 0.95  # 49.0%-94.3%
+    assert wilson(0, 0) == (0.0, 0.0)
+
+
+# ---------- the case list ----------
+
+def test_cases_are_consistent_and_hide_the_flag_system():
+    assert len({c.id for c in CASES}) == len(CASES)
+    for c in CASES:
+        assert not FLAG_TEXT.search(c.alert), c.id
+        for ch in c.changes:
+            assert not FLAG_TEXT.search(ch.description), c.id
+        causes = [ch for ch in c.changes if ch.cause]
+        assert len(causes) <= 1, c.id
+        if "rollback_change" in c.expect_actions:
+            assert causes and c.flag, c.id
+        if c.false_alarm:
+            assert not c.flag and not c.expect_actions, c.id
+        else:
+            assert c.symptom_services and c.expect_actions, c.id
+    json.dumps([c.id for c in CASES])

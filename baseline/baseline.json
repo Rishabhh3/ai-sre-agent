@@ -1,306 +1,306 @@
 {
-  "captured_at": "2026-12-15T19:31:16Z",
+  "captured_at": "2026-12-16T06:26:00Z",
   "window_minutes": 60,
   "warnings": [],
   "services": {
     "ad": {
-      "cpu_pct_avg": 0.52,
-      "cpu_pct_min": 0.39,
-      "cpu_pct_max": 0.78,
-      "mem_pct_avg": 68.48,
-      "mem_pct_min": 68.45,
-      "mem_pct_max": 68.58,
-      "req_per_s": 0.42,
-      "p95_ms": 3.46,
-      "req_per_s_min": 0.29,
-      "req_per_s_max": 0.5,
-      "p95_ms_min": 1.93,
-      "p95_ms_max": 5.53,
+      "cpu_pct_avg": 1.07,
+      "cpu_pct_min": 0.35,
+      "cpu_pct_max": 1.91,
+      "mem_pct_avg": 66.5,
+      "mem_pct_min": 66.35,
+      "mem_pct_max": 67.21,
+      "req_per_s": 0.4,
+      "p95_ms": 9.5,
+      "req_per_s_min": 0.15,
+      "req_per_s_max": 0.49,
+      "p95_ms_min": 5.7,
+      "p95_ms_max": 36.57,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "ai-sre-agent-postgres-1": {
-      "cpu_pct_avg": 0.58,
-      "cpu_pct_min": 0.46,
-      "cpu_pct_max": 1.16,
-      "mem_pct_avg": 11.54,
-      "mem_pct_min": 11.42,
-      "mem_pct_max": 11.87
+      "cpu_pct_avg": 0.86,
+      "cpu_pct_min": 0.28,
+      "cpu_pct_max": 1.45,
+      "mem_pct_avg": 12.97,
+      "mem_pct_min": 12.96,
+      "mem_pct_max": 13.78
     },
     "astronomy-db": {
-      "cpu_pct_avg": 1.59,
-      "cpu_pct_min": 1.04,
-      "cpu_pct_max": 2.19,
-      "mem_pct_avg": 51.6,
-      "mem_pct_min": 51.17,
-      "mem_pct_max": 71.98
+      "cpu_pct_avg": 2.36,
+      "cpu_pct_min": 0.8,
+      "cpu_pct_max": 3.47,
+      "mem_pct_avg": 51.86,
+      "mem_pct_min": 51.33,
+      "mem_pct_max": 66.67
     },
     "cart": {
-      "cpu_pct_avg": 0.47,
-      "cpu_pct_min": 0.33,
-      "cpu_pct_max": 0.72,
-      "mem_pct_avg": 39.89,
-      "mem_pct_min": 39.55,
-      "mem_pct_max": 40.38,
-      "req_per_s": 1.39,
-      "p95_ms": 3.77,
-      "req_per_s_min": 0.92,
-      "req_per_s_max": 1.8,
-      "p95_ms_min": 1.99,
-      "p95_ms_max": 8.16,
+      "cpu_pct_avg": 0.76,
+      "cpu_pct_min": 0.27,
+      "cpu_pct_max": 1.16,
+      "mem_pct_avg": 43.58,
+      "mem_pct_min": 43.04,
+      "mem_pct_max": 44.64,
+      "req_per_s": 1.35,
+      "p95_ms": 8.82,
+      "req_per_s_min": 0.55,
+      "req_per_s_max": 1.65,
+      "p95_ms_min": 4.62,
+      "p95_ms_max": 25.5,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "checkout": {
-      "cpu_pct_avg": 2.16,
-      "cpu_pct_min": 1.86,
-      "cpu_pct_max": 2.97,
-      "mem_pct_avg": 79.27,
-      "mem_pct_min": 51.89,
-      "mem_pct_max": 99.3,
-      "req_per_s": 0.24,
+      "cpu_pct_avg": 3.55,
+      "cpu_pct_min": 1.14,
+      "cpu_pct_max": 5.18,
+      "mem_pct_avg": 77.12,
+      "mem_pct_min": 50.8,
+      "mem_pct_max": 99.69,
+      "req_per_s": 0.23,
       "error_pct": 0.0,
-      "p95_ms": 190.89,
-      "req_per_s_min": 0.22,
-      "req_per_s_max": 0.28,
+      "p95_ms": 263.41,
+      "req_per_s_min": 0.09,
+      "req_per_s_max": 0.26,
       "error_pct_max": 0.0,
-      "p95_ms_min": 112.5,
-      "p95_ms_max": 286.67
+      "p95_ms_min": 158.75,
+      "p95_ms_max": 515.0
     },
     "currency": {
-      "cpu_pct_avg": 0.46,
-      "cpu_pct_min": 0.39,
-      "cpu_pct_max": 0.58,
+      "cpu_pct_avg": 0.58,
+      "cpu_pct_min": 0.21,
+      "cpu_pct_max": 1.27,
       "mem_pct_avg": 45.19,
       "mem_pct_min": 45.08,
-      "mem_pct_max": 50.66,
-      "req_per_s": 0.99,
+      "mem_pct_max": 54.1,
+      "req_per_s": 0.95,
       "p95_ms": 1.9,
-      "req_per_s_min": 0.56,
-      "req_per_s_max": 1.19,
+      "req_per_s_min": 0.38,
+      "req_per_s_max": 1.13,
       "p95_ms_min": 1.9,
-      "p95_ms_max": 1.9,
+      "p95_ms_max": 1.91,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "email": {
-      "cpu_pct_avg": 0.99,
-      "cpu_pct_min": 0.84,
-      "cpu_pct_max": 1.29,
-      "mem_pct_avg": 66.73,
-      "mem_pct_min": 65.61,
-      "mem_pct_max": 72.38,
+      "cpu_pct_avg": 1.23,
+      "cpu_pct_min": 0.48,
+      "cpu_pct_max": 1.95,
+      "mem_pct_avg": 67.18,
+      "mem_pct_min": 66.79,
+      "mem_pct_max": 73.85,
       "req_per_s": 0.04,
-      "p95_ms": 43.75,
+      "p95_ms": 48.17,
       "req_per_s_min": 0.02,
-      "req_per_s_max": 0.09,
-      "p95_ms_min": 5.67,
-      "p95_ms_max": 47.6,
+      "req_per_s_max": 0.07,
+      "p95_ms_min": 44.0,
+      "p95_ms_max": 91.25,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "frontend": {
-      "cpu_pct_avg": 3.52,
-      "cpu_pct_min": 1.81,
-      "cpu_pct_max": 4.66,
-      "mem_pct_avg": 48.46,
-      "mem_pct_min": 47.43,
-      "mem_pct_max": 50.56,
-      "req_per_s": 13.0,
+      "cpu_pct_avg": 5.15,
+      "cpu_pct_min": 1.99,
+      "cpu_pct_max": 6.92,
+      "mem_pct_avg": 54.56,
+      "mem_pct_min": 53.77,
+      "mem_pct_max": 58.41,
+      "req_per_s": 12.49,
       "error_pct": 0.0,
-      "p95_ms": 191.8,
-      "req_per_s_min": 7.51,
-      "req_per_s_max": 14.37,
-      "error_pct_max": 0.0,
-      "p95_ms_min": 172.74,
-      "p95_ms_max": 238.24
+      "p95_ms": 266.46,
+      "req_per_s_min": 4.73,
+      "req_per_s_max": 13.95,
+      "error_pct_max": 0.07,
+      "p95_ms_min": 195.91,
+      "p95_ms_max": 360.36
     },
     "frontend-proxy": {
-      "cpu_pct_avg": 1.63,
-      "cpu_pct_min": 1.05,
-      "cpu_pct_max": 2.13,
-      "mem_pct_avg": 46.42,
-      "mem_pct_min": 46.31,
-      "mem_pct_max": 48.11,
-      "req_per_s": 13.33,
+      "cpu_pct_avg": 2.19,
+      "cpu_pct_min": 0.85,
+      "cpu_pct_max": 2.97,
+      "mem_pct_avg": 50.21,
+      "mem_pct_min": 50.13,
+      "mem_pct_max": 51.93,
+      "req_per_s": 12.82,
       "error_pct": 0.0,
-      "p95_ms": 173.9,
-      "req_per_s_min": 7.2,
-      "req_per_s_max": 15.11,
-      "error_pct_max": 0.0,
-      "p95_ms_min": 154.84,
-      "p95_ms_max": 197.12
+      "p95_ms": 209.55,
+      "req_per_s_min": 4.77,
+      "req_per_s_max": 14.46,
+      "error_pct_max": 0.03,
+      "p95_ms_min": 175.69,
+      "p95_ms_max": 328.43
     },
     "grafana": {
-      "cpu_pct_avg": 1.38,
-      "cpu_pct_min": 1.03,
-      "cpu_pct_max": 2.02,
-      "mem_pct_avg": 84.86,
-      "mem_pct_min": 84.65,
-      "mem_pct_max": 85.14
+      "cpu_pct_avg": 1.75,
+      "cpu_pct_min": 0.74,
+      "cpu_pct_max": 2.25,
+      "mem_pct_avg": 83.68,
+      "mem_pct_min": 83.52,
+      "mem_pct_max": 83.82
     },
     "image-provider": {
-      "cpu_pct_avg": 0.35,
-      "cpu_pct_min": 0.28,
-      "cpu_pct_max": 0.44,
-      "mem_pct_avg": 15.55,
-      "mem_pct_min": 15.52,
-      "mem_pct_max": 16.48,
-      "req_per_s": 3.76,
+      "cpu_pct_avg": 0.49,
+      "cpu_pct_min": 0.19,
+      "cpu_pct_max": 0.75,
+      "mem_pct_avg": 8.68,
+      "mem_pct_min": 8.66,
+      "mem_pct_max": 9.87,
+      "req_per_s": 3.6,
       "p95_ms": 1.9,
-      "req_per_s_min": 2.02,
-      "req_per_s_max": 4.66,
+      "req_per_s_min": 1.34,
+      "req_per_s_max": 4.42,
       "p95_ms_min": 1.9,
       "p95_ms_max": 1.9,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "jaeger": {
-      "cpu_pct_avg": 1.13,
-      "cpu_pct_min": 0.79,
-      "cpu_pct_max": 1.52,
-      "mem_pct_avg": 32.81,
-      "mem_pct_min": 32.15,
-      "mem_pct_max": 33.34
+      "cpu_pct_avg": 1.68,
+      "cpu_pct_min": 0.36,
+      "cpu_pct_max": 2.37,
+      "mem_pct_avg": 44.97,
+      "mem_pct_min": 44.67,
+      "mem_pct_max": 45.21
     },
     "load-generator": {
-      "cpu_pct_avg": 32.4,
-      "cpu_pct_min": 18.01,
-      "cpu_pct_max": 41.97,
-      "mem_pct_avg": 41.04,
-      "mem_pct_min": 28.32,
-      "mem_pct_max": 50.09
+      "cpu_pct_avg": 46.27,
+      "cpu_pct_min": 18.19,
+      "cpu_pct_max": 59.87,
+      "mem_pct_avg": 46.73,
+      "mem_pct_min": 34.49,
+      "mem_pct_max": 54.41
     },
     "ncd-order-book-api-1": {
-      "cpu_pct_avg": 2.92,
-      "cpu_pct_min": 2.66,
-      "cpu_pct_max": 3.37,
-      "mem_pct_avg": 0.66,
-      "mem_pct_min": 0.65,
-      "mem_pct_max": 0.82
+      "cpu_pct_avg": 3.48,
+      "cpu_pct_min": 1.06,
+      "cpu_pct_max": 5.35,
+      "mem_pct_avg": 0.65,
+      "mem_pct_min": 0.64,
+      "mem_pct_max": 0.81
     },
     "opamp-server": {
-      "cpu_pct_avg": 0.24,
-      "cpu_pct_min": 0.18,
-      "cpu_pct_max": 0.37,
-      "mem_pct_avg": 34.21,
-      "mem_pct_min": 32.91,
-      "mem_pct_max": 35.73
+      "cpu_pct_avg": 0.38,
+      "cpu_pct_min": 0.16,
+      "cpu_pct_max": 0.58,
+      "mem_pct_avg": 36.13,
+      "mem_pct_min": 35.72,
+      "mem_pct_max": 38.8
     },
     "opensearch": {
-      "cpu_pct_avg": 2.7,
-      "cpu_pct_min": 1.76,
-      "cpu_pct_max": 11.64,
-      "mem_pct_avg": 84.38,
-      "mem_pct_min": 78.5,
-      "mem_pct_max": 87.41
+      "cpu_pct_avg": 3.05,
+      "cpu_pct_min": 1.18,
+      "cpu_pct_max": 4.13,
+      "mem_pct_avg": 83.97,
+      "mem_pct_min": 78.87,
+      "mem_pct_max": 86.13
     },
     "otel-collector": {
-      "cpu_pct_avg": 5.5,
-      "cpu_pct_min": 4.43,
-      "cpu_pct_max": 7.87,
-      "mem_pct_avg": 41.55,
-      "mem_pct_min": 37.32,
-      "mem_pct_max": 46.46
+      "cpu_pct_avg": 8.04,
+      "cpu_pct_min": 2.96,
+      "cpu_pct_max": 12.1,
+      "mem_pct_avg": 43.46,
+      "mem_pct_min": 37.62,
+      "mem_pct_max": 48.45
     },
     "payment": {
-      "cpu_pct_avg": 1.27,
-      "cpu_pct_min": 1.03,
-      "cpu_pct_max": 1.64,
-      "mem_pct_avg": 77.16,
-      "mem_pct_min": 76.84,
-      "mem_pct_max": 78.16,
+      "cpu_pct_avg": 1.68,
+      "cpu_pct_min": 0.53,
+      "cpu_pct_max": 2.48,
+      "mem_pct_avg": 64.76,
+      "mem_pct_min": 63.77,
+      "mem_pct_max": 69.76,
       "req_per_s": 0.04,
       "error_pct": 0.0,
-      "p95_ms": 5.3,
+      "p95_ms": 9.06,
       "req_per_s_min": 0.02,
-      "req_per_s_max": 0.08,
+      "req_per_s_max": 0.07,
       "error_pct_max": 0.0,
-      "p95_ms_min": 1.9,
-      "p95_ms_max": 30.0
+      "p95_ms_min": 3.75,
+      "p95_ms_max": 38.0
     },
     "product-catalog": {
-      "cpu_pct_avg": 21.34,
-      "cpu_pct_min": 13.93,
-      "cpu_pct_max": 25.7,
-      "mem_pct_avg": 78.99,
-      "mem_pct_min": 50.62,
-      "mem_pct_max": 98.55,
-      "req_per_s": 5.09,
-      "p95_ms": 246.97,
-      "req_per_s_min": 3.05,
-      "req_per_s_max": 5.64,
-      "p95_ms_min": 180.88,
-      "p95_ms_max": 327.7,
+      "cpu_pct_avg": 25.45,
+      "cpu_pct_min": 9.66,
+      "cpu_pct_max": 39.52,
+      "mem_pct_avg": 78.39,
+      "mem_pct_min": 48.12,
+      "mem_pct_max": 99.18,
+      "req_per_s": 4.83,
+      "p95_ms": 335.46,
+      "req_per_s_min": 1.88,
+      "req_per_s_max": 5.43,
+      "p95_ms_min": 267.56,
+      "p95_ms_max": 395.83,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "prometheus": {
-      "cpu_pct_avg": 0.67,
-      "cpu_pct_min": 0.46,
-      "cpu_pct_max": 0.89,
-      "mem_pct_avg": 62.89,
-      "mem_pct_min": 59.21,
-      "mem_pct_max": 66.41
+      "cpu_pct_avg": 1.0,
+      "cpu_pct_min": 0.57,
+      "cpu_pct_max": 1.35,
+      "mem_pct_avg": 66.23,
+      "mem_pct_min": 64.33,
+      "mem_pct_max": 67.64
     },
     "quote": {
-      "cpu_pct_avg": 0.48,
-      "cpu_pct_min": 0.37,
-      "cpu_pct_max": 0.78,
-      "mem_pct_avg": 41.51,
-      "mem_pct_min": 41.39,
-      "mem_pct_max": 42.1,
-      "req_per_s": 0.17,
-      "p95_ms": 1.98,
-      "req_per_s_min": 0.1,
-      "req_per_s_max": 0.22,
-      "p95_ms_min": 1.9,
-      "p95_ms_max": 4.9,
+      "cpu_pct_avg": 0.84,
+      "cpu_pct_min": 0.27,
+      "cpu_pct_max": 1.52,
+      "mem_pct_avg": 44.22,
+      "mem_pct_min": 44.19,
+      "mem_pct_max": 48.28,
+      "req_per_s": 0.16,
+      "p95_ms": 5.49,
+      "req_per_s_min": 0.07,
+      "req_per_s_max": 0.2,
+      "p95_ms_min": 2.85,
+      "p95_ms_max": 17.0,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "recommendation": {
-      "cpu_pct_avg": 0.67,
-      "cpu_pct_min": 0.45,
-      "cpu_pct_max": 1.0,
-      "mem_pct_avg": 44.59,
-      "mem_pct_min": 44.25,
-      "mem_pct_max": 44.97,
-      "req_per_s": 0.82,
-      "p95_ms": 145.02,
-      "req_per_s_min": 0.46,
-      "req_per_s_max": 0.9,
-      "p95_ms_min": 94.8,
-      "p95_ms_max": 178.68,
-      "error_pct": 0.0,
-      "error_pct_max": 0.0
+      "cpu_pct_avg": 1.44,
+      "cpu_pct_min": 0.41,
+      "cpu_pct_max": 3.71,
+      "mem_pct_avg": 42.6,
+      "mem_pct_min": 42.26,
+      "mem_pct_max": 43.04,
+      "req_per_s": 0.77,
+      "error_pct": 0.04,
+      "p95_ms": 192.21,
+      "req_per_s_min": 0.29,
+      "req_per_s_max": 0.86,
+      "error_pct_max": 0.75,
+      "p95_ms_min": 163.44,
+      "p95_ms_max": 316.9
     },
     "shipping": {
-      "cpu_pct_avg": 0.35,
-      "cpu_pct_min": 0.29,
-      "cpu_pct_max": 0.46,
-      "mem_pct_avg": 40.71,
-      "mem_pct_min": 40.53,
-      "mem_pct_max": 47.15,
-      "req_per_s": 0.21,
-      "p95_ms": 6.38,
-      "req_per_s_min": 0.14,
-      "req_per_s_max": 0.31,
-      "p95_ms_min": 3.45,
-      "p95_ms_max": 25.0,
+      "cpu_pct_avg": 0.49,
+      "cpu_pct_min": 0.19,
+      "cpu_pct_max": 0.85,
+      "mem_pct_avg": 41.28,
+      "mem_pct_min": 41.04,
+      "mem_pct_max": 49.88,
+      "req_per_s": 0.2,
+      "p95_ms": 35.81,
+      "req_per_s_min": 0.09,
+      "req_per_s_max": 0.26,
+      "p95_ms_min": 8.2,
+      "p95_ms_max": 49.43,
       "error_pct": 0.0,
       "error_pct_max": 0.0
     },
     "telemetry-docs": {
-      "cpu_pct_avg": 0.29,
-      "cpu_pct_min": 0.23,
-      "cpu_pct_max": 0.39,
-      "mem_pct_avg": 22.38,
-      "mem_pct_min": 22.36,
-      "mem_pct_max": 22.71,
-      "req_per_s": 0.2,
+      "cpu_pct_avg": 0.42,
+      "cpu_pct_min": 0.15,
+      "cpu_pct_max": 0.64,
+      "mem_pct_avg": 13.64,
+      "mem_pct_min": 13.61,
+      "mem_pct_max": 15.07,
+      "req_per_s": 0.19,
       "p95_ms": 1.9,
-      "req_per_s_min": 0.19,
+      "req_per_s_min": 0.07,
       "req_per_s_max": 0.2,
       "p95_ms_min": 1.9,
       "p95_ms_max": 1.9,
@@ -308,205 +308,122 @@
       "error_pct_max": 0.0
     },
     "valkey-cart": {
-      "cpu_pct_avg": 0.45,
-      "cpu_pct_min": 0.37,
-      "cpu_pct_max": 0.56,
-      "mem_pct_avg": 41.13,
-      "mem_pct_min": 41.0,
-      "mem_pct_max": 48.83
+      "cpu_pct_avg": 0.59,
+      "cpu_pct_min": 0.21,
+      "cpu_pct_max": 0.88,
+      "mem_pct_avg": 41.26,
+      "mem_pct_min": 41.13,
+      "mem_pct_max": 53.77
     }
   },
   "self_time": {
+    "image-provider": {
+      "GET": {
+        "traces": 124,
+        "self_ms_p95": {
+          "image-provider": 0.0
+        }
+      }
+    },
+    "product-catalog": {
+      "oteldemo.ProductCatalogService/GetProduct": {
+        "traces": 41,
+        "self_ms_p95": {
+          "product-catalog": 219.4
+        }
+      },
+      "oteldemo.ProductCatalogService/ListProducts": {
+        "traces": 10,
+        "self_ms_p95": {
+          "product-catalog": 120.7
+        }
+      }
+    },
+    "ad": {
+      "oteldemo.AdService/GetAds": {
+        "traces": 10,
+        "self_ms_p95": {
+          "ad": 3.2
+        }
+      }
+    },
+    "quote": {
+      "POST /getquote": {
+        "traces": 222,
+        "self_ms_p95": {
+          "quote": 4.7
+        }
+      }
+    },
+    "cart": {
+      "POST /oteldemo.CartService/GetCart": {
+        "traces": 20,
+        "self_ms_p95": {
+          "cart": 26.1
+        }
+      }
+    },
+    "frontend": {
+      "GET": {
+        "traces": 157,
+        "self_ms_p95": {
+          "frontend": 8.6
+        }
+      },
+      "GET /api/cart": {
+        "traces": 20,
+        "self_ms_p95": {
+          "cart": 26.1,
+          "frontend": 18.8,
+          "product-catalog": 46.8
+        }
+      },
+      "GET /api/data": {
+        "traces": 10,
+        "self_ms_p95": {
+          "ad": 3.2,
+          "frontend": 8.0
+        }
+      },
+      "GET /api/products/[productId]/index": {
+        "traces": 13,
+        "self_ms_p95": {
+          "frontend": 27.7,
+          "product-catalog": 91.1
+        }
+      },
+      "GET /api/recommendations": {
+        "traces": 22,
+        "self_ms_p95": {
+          "currency": 0.1,
+          "frontend": 121.9,
+          "product-catalog": 918.2,
+          "recommendation": 44.2
+        }
+      }
+    },
     "frontend-proxy": {
       "GET": {
-        "traces": 285,
+        "traces": 284,
         "self_ms_p95": {
           "ad": 0.0,
-          "cart": 1.0,
+          "cart": 1.1,
           "currency": 0.0,
-          "frontend": 39.8,
-          "frontend-proxy": 1.8,
+          "frontend": 42.1,
+          "frontend-proxy": 2.4,
           "image-provider": 0.0,
-          "product-catalog": 243.6,
-          "recommendation": 5.7,
+          "product-catalog": 207.0,
+          "recommendation": 4.6,
           "shipping": 0.0
         }
       }
     },
     "recommendation": {
       "oteldemo.RecommendationService/ListRecommendations": {
-        "traces": 300,
+        "traces": 21,
         "self_ms_p95": {
-          "product-catalog": 102.9,
-          "recommendation": 36.0
-        }
-      }
-    },
-    "frontend": {
-      "GET": {
-        "traces": 194,
-        "self_ms_p95": {
-          "frontend": 4.1
-        }
-      },
-      "GET /api/cart": {
-        "traces": 24,
-        "self_ms_p95": {
-          "cart": 1.8,
-          "frontend": 8.2,
-          "product-catalog": 30.6
-        }
-      },
-      "GET /api/products/[productId]/index": {
-        "traces": 17,
-        "self_ms_p95": {
-          "frontend": 31.4,
-          "product-catalog": 120.9
-        }
-      },
-      "GET /api/recommendations": {
-        "traces": 26,
-        "self_ms_p95": {
-          "currency": 0.1,
-          "frontend": 194.4,
-          "product-catalog": 1274.9,
-          "recommendation": 50.6
-        }
-      }
-    },
-    "shipping": {
-      "POST /get-quote": {
-        "traces": 172,
-        "self_ms_p95": {
-          "shipping": 3.9
-        }
-      },
-      "POST /ship-order": {
-        "traces": 54,
-        "self_ms_p95": {
-          "shipping": 0.8
-        }
-      }
-    },
-    "cart": {
-      "POST /oteldemo.CartService/AddItem": {
-        "traces": 44,
-        "self_ms_p95": {
-          "cart": 0.9
-        }
-      },
-      "POST /oteldemo.CartService/GetCart": {
-        "traces": 165,
-        "self_ms_p95": {
-          "cart": 2.5
-        }
-      },
-      "valkey-cart:6379": {
-        "traces": 42,
-        "self_ms_p95": {
-          "cart": 0.5
-        }
-      }
-    },
-    "product-catalog": {
-      "oteldemo.ProductCatalogService/GetProduct": {
-        "traces": 252,
-        "self_ms_p95": {
-          "product-catalog": 212.7
-        }
-      },
-      "oteldemo.ProductCatalogService/ListProducts": {
-        "traces": 48,
-        "self_ms_p95": {
-          "product-catalog": 33.5
-        }
-      }
-    },
-    "payment": {
-      "oteldemo.PaymentService/Charge": {
-        "traces": 54,
-        "self_ms_p95": {
-          "payment": 3.1
-        }
-      }
-    },
-    "image-provider": {
-      "GET": {
-        "traces": 276,
-        "self_ms_p95": {
-          "image-provider": 0.0
-        }
-      },
-      "GET /status": {
-        "traces": 24,
-        "self_ms_p95": {
-          "image-provider": 0.0
-        }
-      }
-    },
-    "ad": {
-      "GET /metrics": {
-        "traces": 65,
-        "self_ms_p95": {
-          "ad": 1.3
-        }
-      },
-      "oteldemo.AdService/GetAds": {
-        "traces": 234,
-        "self_ms_p95": {
-          "ad": 1.6
-        }
-      }
-    },
-    "currency": {
-      "oteldemo.CurrencyService/Convert": {
-        "traces": 161,
-        "self_ms_p95": {
-          "currency": 0.1
-        }
-      },
-      "oteldemo.CurrencyService/GetSupportedCurrencies": {
-        "traces": 139,
-        "self_ms_p95": {
-          "currency": 0.1
-        }
-      }
-    },
-    "checkout": {
-      "oteldemo.CheckoutService/PlaceOrder": {
-        "traces": 52,
-        "self_ms_p95": {
-          "cart": 5.7,
-          "checkout": 88.1,
-          "currency": 0.2,
-          "email": 14.2,
-          "payment": 3.0,
-          "product-catalog": 191.9,
-          "shipping": 3.7
-        }
-      }
-    },
-    "quote": {
-      "POST /getquote": {
-        "traces": 29,
-        "self_ms_p95": {
-          "quote": 0.7
-        }
-      }
-    },
-    "telemetry-docs": {
-      "GET": {
-        "traces": 272,
-        "self_ms_p95": {
-          "telemetry-docs": 0.0
-        }
-      }
-    },
-    "email": {
-      "POST /send_order_confirmation": {
-        "traces": 54,
-        "self_ms_p95": {
-          "email": 14.2
+          "product-catalog": 55.7,
+          "recommendation": 44.2
         }
       }
     }
