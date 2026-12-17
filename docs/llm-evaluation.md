@@ -12,7 +12,7 @@ incidents. The numbers are in
 A live fault test takes about 25 minutes: inject the fault, wait until the symptom has
 lasted 150 s, let the agent investigate, apply and verify the fix, then clean up and
 wait for the shop to be quiet again. Running 16 incidents × 3 repeats
-live would take days. Live runs are also hard to compare: no two runs see the same
+live would take a day or more. Live runs are also hard to compare: no two runs see the same
 incident, because the shop moves between them.
 
 So each incident is recorded once and replayed as often as needed:
@@ -55,7 +55,9 @@ each capture. On a false alarm, it captures again if the shop was disturbed.
 
 ## The incidents
 
-[`llm_eval/cases.py`](../llm_eval/cases.py) defines 16 incidents.
+[`llm_eval/cases.py`](../llm_eval/cases.py) defines 16 incidents. 13 were recorded; the
+other 3 never showed a lasting symptom and are left out (see the
+[results](results/llm-evaluation.md#not-recorded)).
 
 | kind | cases | what a right answer is |
 |---|---|---|
@@ -129,5 +131,5 @@ the shop for the machine.
   one. The summary reports how often that happened.
 - **The groundedness check is lenient.** It checks numbers, not claims. A real number
   quoted for the wrong service still passes.
-- **Small samples.** 16 incidents × 3 repeats is 48 runs. The confidence
+- **Small samples.** 13 incidents × 3 repeats is 39 runs. The confidence
   intervals show how much the numbers could move.

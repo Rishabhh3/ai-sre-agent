@@ -25,6 +25,7 @@ REPORT        reports/<time>-<run>.md (also in Postgres)          cost $0.03
 - **Observable.** Langfuse traces every graph node, LLM call and tool call, with the run's cost attached.
 - **Auditable.** Incident reports are stored in Postgres and as Markdown, each with a timeline, the evidence, the hypotheses, the approver and the verification result.
 - **Evaluated end to end.** Real faults are injected into the live system and graded automatically ([results](docs/results/evaluation.md)).
+- **Benchmarked by record and replay.** Incidents are recorded once from the live system (448 tool results each) and replayed to the model as often as needed: 74% pass@1, 82% correct root cause, 99% grounded evidence over 39 runs ([results](docs/results/llm-evaluation.md)).
 
 ## How it works
 
@@ -91,6 +92,16 @@ Four end-to-end scenarios on the live demo, with `deepseek-v4-pro`. Each test in
 | checkout error rate is high | payment failures after a config change | payment: every failed checkout starts in `payment: charge` | rollback | ✅ 5 min | $0.03 |
 
 The full write-up is in [docs/results/evaluation.md](docs/results/evaluation.md): per-test tool calls, tokens, durations, failure counters, and every failure found along the way with its general fix. The approval, resume, limits, dry-run and tracing checks are in [docs/architecture.md](docs/architecture.md#live-checks-16-dec-2026-deepseek-v4-pro).
+
+### LLM evaluation (record and replay)
+
+Each incident is recorded once from the live demo: the fault is injected, and once the symptom has lasted 150 s, 448 read-only tool results are saved. The agent is then replayed against the snapshot, with its real graph, prompts and limits, as often as needed: about 25 s and $0.017 per run, instead of about 25 minutes for a live test. Every repeat sees the same evidence. 13 incidents × 3 repeats with `deepseek-v4-pro`:
+
+| pass@1 (95% CI) | standard / hard incidents | correct root cause (judge) | wrong fix | grounded evidence | cost / run |
+|---|---|---|---|---|---|
+| **74%** (59–85%) | 90% / 56% | **82%** | 10% | **99%** | $0.017 |
+
+The incidents include 3 false alarms, a decoy deploy, a misrouted dependency, lock contention and a fault with no change to blame. Most failures came from the loop guard stopping runs that already had the right diagnosis (4 of 10). Per-incident results, failure analysis and caveats are in [docs/results/llm-evaluation.md](docs/results/llm-evaluation.md); the method is in [docs/llm-evaluation.md](docs/llm-evaluation.md).
 
 **Fair evaluation:**
 - The faults use the demo's built-in failure scenarios. The agent has no way to see the mechanism behind them: the control services are hidden from every tool, and a final filter (`tools/scrub.py`) removes any trace of it from tool output.
@@ -159,6 +170,15 @@ Before each test, preflight checks the following:
 
 Each test then removes the change-log rows it created, so the tests stay independent.
 
+The replay benchmark needs only an API key; the snapshots are in `datasets/incidents/`:
+
+```bash
+uv run python -m llm_eval.run --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E
+uv run python -m llm_eval.judge --eval-id E        # LLM-as-judge diagnosis scores
+uv run python -m llm_eval.summarize --eval-id E    # pass@1 with CI, pass^k, wrong fix, grounding, cost
+uv run python -m llm_eval.record                   # (re)record incidents from the live demo
+```
+
 ## Configuration
 
 Settings come from `.env` (see [.env.example](.env.example)).
@@ -208,9 +228,17 @@ tools/
 scenarios/
   evaluate.py     end-to-end tests: inject, wait, run, grade, clean up
   helpers.py      preflight, symptom waits, change-log hygiene
+llm_eval/
+  cases.py        the 16 incident definitions and their ground truth
+  record.py       records an incident's tool results from the live demo
+  snapshot.py     capture grid and the replay toolbox
+  run.py          replays incidents to a model; grade.py grades each run
+  judge.py        LLM-as-judge; summarize.py builds the tables
+datasets/incidents/     recorded snapshots (gzipped JSON)
 docs/
   architecture.md       approvals, saved progress, limits, tracing, reports
   results/evaluation.md evaluation results and lessons
+  llm-evaluation.md     replay benchmark method; results/llm-evaluation.md its results
 db/schema.sql           change log and reports tables
 compose.yaml            Postgres
 ```
