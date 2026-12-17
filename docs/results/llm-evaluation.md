@@ -1,11 +1,57 @@
 # LLM evaluation: results
 
-Eval `20261216`: DeepSeek V4 Pro (`deepseek:deepseek-v4-pro`, thinking off), 13 recorded
-incidents × 3 repeats = **39 replayed runs**, plus a DeepSeek V4 Pro judge. How the
-incidents were recorded and how each metric is computed is in
+DeepSeek V4 Pro (`deepseek:deepseek-v4-pro`, thinking off), 13 recorded incidents × 3
+repeats = 39 replayed runs per eval, plus a DeepSeek V4 Pro judge. How the incidents
+were recorded and how each metric is computed is in
 [../llm-evaluation.md](../llm-evaluation.md).
 
-## Summary
+## Current agent (eval `20261217-loopfix`)
+
+The first eval (below) showed that the loop guard was stopping runs that already had
+the right diagnosis. It was fixed in a general way, and all 39 runs were replayed again:
+
+| metric | before (`20261216`) | after (`20261217-loopfix`) |
+|---|---|---|
+| **pass@1** | 74% (29/39), 95% CI 59–85% | **79%** (31/39), 95% CI 64–89% |
+| standard incidents | 90% (19/21) | **100%** (21/21) |
+| hard incidents | 56% (10/18) | 56% (10/18) |
+| pass@3 | 92% | 92% |
+| pass^3 (all 3 repeats passed) | 54% | **69%** |
+| consistent (same answer in all 3 repeats) | 62% | **77%** |
+| false alarms right | 78% | **89%** |
+| **wrong fix** | 10% (4/39) | **5%** (2/39) |
+| runs stopped by the loop guard | 4 | **1** |
+| correct root cause (judge 2/2) | 82% (32/39) | 79% (31/39) |
+| judge mean | 1.72 / 2 | 1.64 / 2 |
+| grounded evidence | 99% | 99% |
+| cost per run | $0.017 | $0.016 |
+| median time per run | 25 s | 33 s |
+
+**The fix.** Older tool results are digested out of the context, so when the agent
+needed an old detail it asked for the call again. The guard refused it ("the result is
+above", which was no longer true), and three such repeats anywhere in a run stopped it,
+even while each round in between was making progress. Now a repeat gets the earlier
+result back (it is still not run again), and the run stops only after 3 rounds in a
+row that run nothing new. Nothing in the fix knows any service or fault.
+
+**What it changed.** Loop-guard stops fell from 4 to 1, and every standard incident
+now passes. c08 went from 2/3 to 3/3 and c15 from 0/3 to 1/3. Of c15's two remaining
+failures, one hit the token budget and one was a real loop (3 rounds in a row with
+nothing new): the guard now stops what it should.
+
+**What it did not change.** The hard cases that are about reasoning, not the guard:
+lock contention (c12, 1/3) and a fault with nothing in the change log to blame (c16,
+0/3 now, 1/3 before: the agent sees the CPU spike and still reports NO PROBLEM FOUND).
+The judge's root-cause score moved down by one run, mostly on c16.
+
+**How sure is the gain?** The 95% intervals overlap (59–85% before, 64–89% after),
+so with 13 incidents the pass@1 gain alone is within noise. The direct effect is
+clearer: loop-guard stops 4 → 1, and wrong fixes 4 → 2. The gain was also measured on
+the incidents that revealed the problem; new incidents are the stronger test.
+
+## First eval (`20261216`)
+
+### Summary
 
 | metric | result |
 |---|---|
@@ -33,7 +79,7 @@ Replay fidelity: 315 of 325 tool calls (97%) were answered exactly from the snap
 10 (3%) from the nearest recorded time window. No call went unanswered. No run hit an
 API error.
 
-## Per incident
+### Per incident
 
 | incident | difficulty | passed | judge (per repeat) | what happened |
 |---|---|---|---|---|
@@ -51,7 +97,7 @@ API error.
 | c15 config change misroutes checkout's payment calls | hard | 0/3 | 2, 2, 2 | right cause every time, but stopped by the loop guard before proposing a fix |
 | c16 CPU burn with no change to blame | hard | 1/3 | 2, 1, 0 | once restarted ad (right); once INCONCLUSIVE, once NO PROBLEM FOUND despite the CPU spike |
 
-## Where the 10 failures come from
+### Where the 10 failures come from
 
 | cause | runs | incidents |
 |---|---|---|
@@ -104,9 +150,9 @@ recorded without a visible symptom:
 ## Reproduce
 
 ```bash
-uv run python -m llm_eval.run --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id 20261216
-uv run python -m llm_eval.judge --eval-id 20261216
-uv run python -m llm_eval.summarize --eval-id 20261216
+uv run python -m llm_eval.run --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E
+uv run python -m llm_eval.judge --eval-id E
+uv run python -m llm_eval.summarize --eval-id E
 ```
 
 The snapshots are in `datasets/incidents/`, so the runs need neither the demo nor

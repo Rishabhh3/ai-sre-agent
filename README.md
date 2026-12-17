@@ -25,7 +25,7 @@ REPORT        reports/<time>-<run>.md (also in Postgres)          cost $0.03
 - **Observable.** Langfuse traces every graph node, LLM call and tool call, with the run's cost attached.
 - **Auditable.** Incident reports are stored in Postgres and as Markdown, each with a timeline, the evidence, the hypotheses, the approver and the verification result.
 - **Evaluated end to end.** Real faults are injected into the live system and graded automatically ([results](docs/results/evaluation.md)).
-- **Benchmarked by record and replay.** Incidents are recorded once from the live system (448 tool results each) and replayed to the model as often as needed: 74% pass@1, 82% correct root cause, 99% grounded evidence over 39 runs ([results](docs/results/llm-evaluation.md)).
+- **Benchmarked by record and replay.** Incidents are recorded once from the live system (448 tool results each) and replayed to the model as often as needed: 79% pass@1 (100% on standard incidents), 5% wrong fixes, 99% grounded evidence over 39 runs ([results](docs/results/llm-evaluation.md)).
 
 ## How it works
 
@@ -95,13 +95,13 @@ The full write-up is in [docs/results/evaluation.md](docs/results/evaluation.md)
 
 ### LLM evaluation (record and replay)
 
-Each incident is recorded once from the live demo: the fault is injected, and once the symptom has lasted 150 s, 448 read-only tool results are saved. The agent is then replayed against the snapshot, with its real graph, prompts and limits, as often as needed: about 25 s and $0.017 per run, instead of about 25 minutes for a live test. Every repeat sees the same evidence. 13 incidents × 3 repeats with `deepseek-v4-pro`:
+Each incident is recorded once from the live demo: the fault is injected, and once the symptom has lasted 150 s, 448 read-only tool results are saved. The agent is then replayed against the snapshot, with its real graph, prompts and limits, as often as needed: about 30 s and $0.016 per run, instead of about 25 minutes for a live test. Every repeat sees the same evidence. 13 incidents × 3 repeats with `deepseek-v4-pro`:
 
 | pass@1 (95% CI) | standard / hard incidents | correct root cause (judge) | wrong fix | grounded evidence | cost / run |
 |---|---|---|---|---|---|
-| **74%** (59–85%) | 90% / 56% | **82%** | 10% | **99%** | $0.017 |
+| **79%** (64–89%) | 100% / 56% | 79% | 5% | **99%** | $0.016 |
 
-The incidents include 3 false alarms, a decoy deploy, a misrouted dependency, lock contention and a fault with no change to blame. Most failures came from the loop guard stopping runs that already had the right diagnosis (4 of 10). Per-incident results, failure analysis and caveats are in [docs/results/llm-evaluation.md](docs/results/llm-evaluation.md); the method is in [docs/llm-evaluation.md](docs/llm-evaluation.md).
+The incidents include 3 false alarms, a decoy deploy, a misrouted dependency, lock contention and a fault with no change to blame. The first eval showed the loop guard stopping runs that already had the right diagnosis (4 of 10 failures). After a general fix, loop stops fell from 4 to 1, wrong fixes from 10% to 5%, and pass@1 rose from 74% to 79%. What is left is reasoning on the hard cases: lock contention, and a fault with nothing in the change log to blame. Per-incident results, failure analysis and caveats are in [docs/results/llm-evaluation.md](docs/results/llm-evaluation.md); the method is in [docs/llm-evaluation.md](docs/llm-evaluation.md).
 
 **Fair evaluation:**
 - The faults use the demo's built-in failure scenarios. The agent has no way to see the mechanism behind them: the control services are hidden from every tool, and a final filter (`tools/scrub.py`) removes any trace of it from tool output.
