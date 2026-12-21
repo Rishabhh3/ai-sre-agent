@@ -239,6 +239,47 @@ def test_set_flag_rejects_unknown_names_and_variants(flag_file):
     assert json.loads(flag_file.read_text())["flags"]["someFault"]["defaultVariant"] == "off"
 
 
+TARGETED = {"defaultVariant": "off", "state": "ENABLED", "variants": {"on": True, "off": False},
+            "targeting": {"if": [{"==": [{"var": "product_id"}, "P1"]}, "off", "off"]}}
+
+
+def test_set_flag_switches_a_targeted_flag_through_its_rule(flag_file, monkeypatch):
+    config = json.loads(flag_file.read_text())
+    config["flags"]["oneProduct"] = TARGETED
+    flag_file.write_text(json.dumps(config))
+    assert flags.set_flag("oneProduct", "on", confirm_timeout_s=0) == "off"
+    saved = json.loads(flag_file.read_text())["flags"]["oneProduct"]
+    assert saved["targeting"]["if"][1:] == ["on", "off"]
+    assert saved["defaultVariant"] == "off"
+    assert flags.current_variant("oneProduct") == "on"
+    assert flags.set_flag("oneProduct", "off", confirm_timeout_s=0) == "on"
+    assert flags.current_variant("oneProduct") == "off"
+    assert flags.current_variant("someFault") == "off"
+
+
+def test_served_variants_resolves_with_the_targeted_context(flag_file, monkeypatch):
+    config = json.loads(flag_file.read_text())
+    config["flags"]["oneProduct"] = TARGETED
+    flag_file.write_text(json.dumps(config))
+    sent = {}
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"flags": {"someFault": {"variant": "off"}, "oneProduct": {"variant": "on"}}}
+
+    def post(url, json, timeout):
+        sent.update(json)
+        return Resp()
+
+    monkeypatch.setattr(flags.httpx, "post", post)
+    assert flags.served_variants() == {"someFault": "off", "oneProduct": "on"}
+    assert sent == {"context": {"product_id": "P1"}}
+    assert flags.all_off() == {"oneProduct": "on"}
+
+
 def test_set_flag_times_out_if_flagd_never_picks_it_up(flag_file, monkeypatch):
     monkeypatch.setattr(flags, "served_variants", lambda: {"someFault": "off"})
     monkeypatch.setattr(flags.time, "sleep", lambda s: None)
