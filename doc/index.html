@@ -27,7 +27,9 @@
     <li><a href="#decisions">Design decisions</a></li>
     <li><a href="#evaluation">Evaluation</a></li>
     <li><a href="#results">Benchmark results</a></li>
+    <li><a href="#case-study">Case study: c09</a></li>
     <li><a href="#journey">What broke, what fixed it</a></li>
+    <li><a href="#interview">Interview questions</a></li>
     <li><a href="#limits">Limits and next steps</a></li>
   </ol>
   <a class="repo" href="https://github.com/Rishabhh3/ai-sre-agent">Source on GitHub →</a>
@@ -543,11 +545,153 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
   </div>
 </section>
 
+<!-- ===================================================== CASE STUDY -->
+<section id="case-study" tabindex="-1" aria-labelledby="case-study-h">
+  <h2 id="case-study-h">Case study: when the runs that failed reasoned better</h2>
+  <p class="muted">c09, recorded after the main evals: a product-catalog deploy makes lookups of one product fail.
+  It passed 1 of 3 runs. The score said "weak on c09"; the transcripts said something else.</p>
+
+  <div class="grid three">
+    <div class="card">
+      <h3 style="margin-top:0">What the agent saw</h3>
+      <p>Frontend errors at 5.6% (baseline 0). Traces put the origin in product-catalog, with the error
+      <code>pq: could not read block in file "base/16384/24576": Input/output error</code>, first seen
+      5 s after a product-catalog deploy.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">The run that passed stopped early</h3>
+      <p>It read the traces, saw the deploy 5 s before the first error, and proposed the rollback. Right
+      answer, but its stated mechanism, "the deploy triggered a database storage I/O failure", does not
+      hold up.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">The runs that failed dug deeper</h3>
+      <p>They checked the database's logs, its disk (10% used) and both containers' settings, and
+      concluded that a deploy cannot corrupt Postgres data files. So they blamed the database and proposed
+      no fix. No wrong fix, but no rollback either.</p>
+    </div>
+  </div>
+
+  <div class="grid wide" style="margin-top:1rem">
+    <div class="card">
+      <h3 style="margin-top:0">Why that reasoning was sound</h3>
+      <p>The demo's fault never touches the database: the service's own code returns a hard-coded Postgres
+      error string. In a real system a deploy cannot produce a block read I/O error. The model knew how
+      real systems behave; the test rewarded the shallow answer.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">The check that would have settled it</h3>
+      <p>Did Postgres itself log the error? The database's log tail held 29 lines, every one
+      <code>FATAL: role "root" does not exist</code>, from the demo's health check every 5 s. They covered
+      2½ minutes and missed the first error at 17:11. The deciding evidence was out of view.</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    <strong>Diagnosis: a decision rule and a tool, not a weak model.</strong>
+    An on-call engineer would roll back a change made seconds before the first error, because a rollback is
+    cheap and reversible, and investigate afterwards. The agent had no rule for errors that name a
+    dependency, and its log tool let health-check noise push everything else out.
+  </div>
+
+  <div class="grid wide" style="margin-top:1rem">
+    <div class="card">
+      <h3 style="margin-top:0">What changed (built, not yet measured)</h3>
+      <ul>
+        <li><strong>A prompt rule</strong>, naming no service or fault: if errors start in a service and a change
+        to that service came minutes before the first error, blame that change, unless the dependency shows
+        trouble of its own (its own errors, abnormal metrics, other clients failing).</li>
+        <li><strong>A log tool change</strong>: the last 20 minutes, with lines that differ only in numbers and
+        ids folded into one, like <code>[x239 since 05:17:46Z] FATAL: role "root" does not exist</code>.
+        A rare error now stays visible.</li>
+      </ul>
+      <p class="small muted">Both are unit-tested. The benchmark run is pending: snapshots store each tool's
+      output, so the log change can only be measured on incidents recorded again.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Lessons</h3>
+      <ul>
+        <li><strong>Read transcripts, not just scores.</strong> A pass can be shallow, and a failure can be the
+        better reasoning.</li>
+        <li><strong>Fault injection can be unrealistic.</strong> A grader built on it can punish real domain
+        knowledge.</li>
+        <li><strong>A tool's output limits decide what the model can know.</strong> 3,000 characters of
+        repeated noise hid the one line that mattered.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <!-- ===================================================== JOURNEY -->
 <section id="journey" tabindex="-1" aria-labelledby="journey-h">
   <h2 id="journey-h">What broke, and what fixed it</h2>
   <p class="muted">Every failure found in testing got a general fix: none names a service, fault or flag.</p>
   <ol class="timeline" id="journey-list"></ol>
+</section>
+
+<!-- ===================================================== INTERVIEW -->
+<section id="interview" tabindex="-1" aria-labelledby="interview-h">
+  <h2 id="interview-h">Interview questions</h2>
+  <p class="muted">The questions this project tends to raise, with short answers. Every number is from the
+  sections above.</p>
+  <div class="accordion" aria-labelledby="interview-h">
+    <details>
+      <summary>Give me the 60-second version.<span class="tag">overview</span></summary>
+      <div class="body"><p>It is an on-call agent for a microservice shop: the OpenTelemetry Demo, about 25 containers. An alert comes in, and a LangGraph state machine runs triage in code. Then an LLM investigates with five read-only tools over MCP: metrics judged against a recorded baseline, traces, the change log and container diagnostics, stating a hypothesis with every call. It concludes in a structured finding, proposes one fix and waits for a person to approve it. Then it applies the fix, verifies recovery and writes a report.</p><p>I test it two ways: live end-to-end fault tests (4 of 4 fixed and verified), and a record-and-replay benchmark: 76% pass@1 over 42 runs, with 5% wrong fixes.</p></div>
+    </details>
+    <details>
+      <summary>Why a state machine instead of letting the model drive?<span class="tag">design</span></summary>
+      <div class="body"><p>Because the safety has to live in code, not in the prompt. Between every LLM step there are guards, budgets and stop rules; approval is a hard pause; and progress is checkpointed after every node, so a run can wait an hour for approval and resume. My first prototype was a ReAct loop, and it could not be paused or resumed. The trade-off is less freedom: the model cannot invent new phases.</p></div>
+    </details>
+    <details>
+      <summary>How do you stop it from doing something dangerous?<span class="tag">safety</span></summary>
+      <div class="body"><p>Layers, none trusted alone. While investigating, it can only call read-only tools. Action tools are refused, and every call needs a stated hypothesis. Budgets cap tool calls, steps, tokens, cost and time, and a run stopped early proposes no fix at all. A proposal is validated: a rollback must name a logged change. A person approves it. The actions themselves have guard rails: allow-listed services, a 2x scale cap and a cooldown. Afterwards, verification checks that the service really recovered.</p></div>
+    </details>
+    <details>
+      <summary>How do you know it works?<span class="tag">evaluation</span></summary>
+      <div class="body"><p>Two complementary tests. Live end-to-end tests inject a real fault, let the agent find it, apply the approved fix and verify recovery. That proves the whole loop, but it takes about 25 minutes and is never repeatable. The benchmark records each incident once, as 448 real tool results, and replays it to the model as often as needed. It reports pass@1 with a 95% interval, pass^3 (all repeats pass), wrong fixes, and grounding: whether every number in the evidence appears in a tool result.</p></div>
+    </details>
+    <details>
+      <summary>Why record and replay, rather than mocks or live runs?<span class="tag">evaluation</span></summary>
+      <div class="body"><p>Live runs are slow and no two see the same shop. Mocks are not real data. Recording gives real tool output, and every repeat, and any model, sees identical evidence, at about 30 s and $0.016 per run. The replay toolbox behaves like the real server: defaults, validation errors and unknown services. The cost is that snapshots are frozen: a model that would have waited and looked again sees the same numbers. Live tests cover that part.</p></div>
+    </details>
+    <details>
+      <summary>Is 76% good? What fails?<span class="tag">results</span></summary>
+      <div class="body"><p>Standard incidents pass 92% of the time and hard ones 56%. The 95% interval is 61-87%, because 14 incidents is a small sample, and they are my own incidents, so they are not comparable with public benchmarks. The failures cluster in a few patterns. Errors can name a dependency: the database in c09 and c12. A fault can have no change to blame (c16). A misrouted dependency is another (c15). Wrong fixes are 2 of 42, and a person sees every fix before it is applied.</p></div>
+    </details>
+    <details>
+      <summary>How do you make sure the test does not leak the answer?<span class="tag">evaluation</span></summary>
+      <div class="body"><p>Faults come from the demo's feature-flag service, which is hidden from every tool. A final filter scrubs any trace of it from tool output, and the recorder refuses to save a snapshot with flag text in it. The prompts describe method only and name no service or fault. Every fix I made after a failure is general: none names a service, fault or flag.</p></div>
+    </details>
+    <details>
+      <summary>The judge is the same model as the agent. Isn't that biased?<span class="tag">evaluation</span></summary>
+      <div class="body"><p>It could favour answers written like its own, so the headline numbers do not depend on it. Pass, wrong fix and grounding are graded by code. The judge only scores whether the stated mechanism is right, with the ground truth, a fixed rubric and temperature 0. A different judge model would be the next step.</p></div>
+    </details>
+    <details>
+      <summary>What was the hardest bug?<span class="tag">debugging</span></summary>
+      <div class="body"><p>The loop guard. To keep cost flat, older tool results are digested out of the context. When the model needed an old detail, it asked for the call again. The guard refused it with "the result is above", which was no longer true, and three refusals anywhere in a run stopped it, even runs that already had the right diagnosis. Now a repeat gets the earlier result back, and a run stops only after 3 rounds in a row with nothing new. Loop-guard stops fell from 4 to 1 and wrong fixes halved. The pass@1 gain, 74% to 79%, is within the overlapping intervals, and I say so.</p></div>
+    </details>
+    <details>
+      <summary>Tell me about a time a metric misled you.<span class="tag">debugging</span></summary>
+      <div class="body"><p>c09: the run that passed had the shallow reasoning, and the two that failed had the sound reasoning, on a fault that fakes a database error. Reading the transcripts showed the real gaps: a decision rule for errors that name a dependency, and a log tool that let health-check noise hide the evidence. <a href="#case-study">The case study</a> has the details.</p></div>
+    </details>
+    <details>
+      <summary>How do you keep the cost down?<span class="tag">cost</span></summary>
+      <div class="body"><p>About $0.016 and 39,000 tokens per investigation. Each step sends the system prompt, the alert, a running summary and only the last 3 tool rounds in full. Older rounds are digested in code, keeping the lines that carry signal, with no extra model call. Code also judges metrics against the baseline, so the model reads verdicts, not raw series. Hard budgets cap tool calls, tokens, cost and time.</p></div>
+    </details>
+    <details>
+      <summary>What happens when the LLM API fails?<span class="tag">reliability</span></summary>
+      <div class="body"><p>Timeouts and 5xx errors are retried after 5, 15 and 30 s. If a run is still cut short, the finding goes to a person with no fix proposed. In the benchmark, a run cut short by the provider is replayed, up to 3 attempts. Every attempt is kept, and the last one counts, because an outage says nothing about the agent's decision.</p></div>
+    </details>
+    <details>
+      <summary>Why DeepSeek V4 Pro?<span class="tag">model</span></summary>
+      <div class="body"><p>The agent takes any provider: DeepSeek, Groq or a local Ollama model. I evaluate it on the model it actually runs on, DeepSeek V4 Pro with thinking off, which has strong tool use at about $0.016 per run. Comparing models on the same snapshots is a next step; the harness already supports it.</p></div>
+    </details>
+    <details>
+      <summary>What would it take to run this in production?<span class="tag">next steps</span></summary>
+      <div class="body"><p>A real alert source, such as an Alertmanager webhook. Actions for Kubernetes, where scaling means replicas. A rolling baseline that follows slow drift. Authentication on the approval page. And a larger benchmark of unseen incidents, to measure changes honestly rather than on the incidents that revealed the problem.</p></div>
+    </details>
+  </div>
 </section>
 
 <!-- ===================================================== LIMITS -->
@@ -568,6 +712,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
     <div class="card">
       <h3 style="margin-top:0">Next steps</h3>
       <ul>
+        <li>Measure the two changes built after c09 (the dependency rule and the log tool), on incidents recorded again with the new tool.</li>
         <li>Hard reasoning cases: errors that name a dependency (c09, c12: blame the deploy that started them, not the database) and faults with nothing in the change log to blame.</li>
         <li>Tell the agent the monitoring stack is not part of the service under alert (two false-alarm misses blamed Jaeger).</li>
         <li>Compare models on the same snapshots, local ones included.</li>
