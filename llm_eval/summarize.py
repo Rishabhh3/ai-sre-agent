@@ -99,6 +99,7 @@ def model_stats(runs: list[dict], verdicts: dict[str, dict]) -> dict:
         "cost_usd_total": sum(r["usage"].get("cost_usd", 0) for r in runs),
         "seconds_median": statistics.median(r["seconds"] for r in runs) if runs else 0,
         "errors": sum(1 for r in runs if r.get("error") or not r["grade"]["checks"]["completed"]),
+        "replayed_after_api_error": sum(1 for r in runs if r.get("attempt", 1) > 1),
         "replay_exact": replay["exact"] / calls if calls else None,
         "replay_approximate": replay["approximate"], "replay_miss": replay["miss"],
     }
@@ -127,7 +128,10 @@ def render(eval_id: str, stats: dict[str, dict], runs: list[dict]) -> str:
             f"{s['tool_calls']:.1f} | {s['tokens']:,.0f} | ${s['cost_usd_per_run']:.4f} | "
             f"{s['seconds_median']:.0f} s |")
     lines += ["", (f"Runs per model: {', '.join(f'{m} {stats[m]['runs']}' for m in models)}. "
-              f"k = repeats per case."), ""]
+              f"k = repeats per case."
+              + "".join(f" {m}: {stats[m]['replayed_after_api_error']} run(s) replayed again after "
+                        f"an API error (the last attempt counts)."
+                        for m in models if stats[m].get("replayed_after_api_error"))), ""]
     case_ids = [c.id for c in CASES if any(r["case"] == c.id for r in runs)]
     lines += ["## Per case (passed / runs)", "",
               "| case | difficulty | " + " | ".join(models) + " |",
