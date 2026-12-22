@@ -186,3 +186,23 @@ def test_cases_are_consistent_and_hide_the_flag_system():
         else:
             assert c.symptom_services and c.expect_actions, c.id
     json.dumps([c.id for c in CASES])
+
+
+def test_runs_cut_short_by_an_api_error_are_replayed_up_to_max_attempts(tmp_path, monkeypatch):
+    from llm_eval import run
+
+    log = tmp_path / "runs.jsonl"
+    monkeypatch.setattr(run, "RUNS", log)
+    base = {"eval_id": "E", "label": "m"}
+    rows = [
+        base | {"case": "a", "repeat": 1, "stop_reason": "agent finished"},
+        base | {"case": "b", "repeat": 1, "stop_reason": "API error: 400"},
+        base | {"case": "c", "repeat": 1, "stop_reason": "API error: 400"},
+        base | {"case": "c", "repeat": 1, "stop_reason": "agent finished"},
+        base | {"case": "d", "repeat": 1, "error": "crash"},
+        {"eval_id": "other", "label": "m", "case": "e", "repeat": 1, "stop_reason": "agent finished"},
+    ] + [base | {"case": "f", "repeat": 1, "stop_reason": "API error: 500"}] * run.MAX_ATTEMPTS
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    done, attempts = run._done("E", "m")
+    assert done == {("a", 1), ("c", 1), ("f", 1)}
+    assert attempts == {("b", 1): 1, ("c", 1): 1, ("f", 1): run.MAX_ATTEMPTS}

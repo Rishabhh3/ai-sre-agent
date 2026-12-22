@@ -1,16 +1,66 @@
 # LLM evaluation: results
 
-DeepSeek V4 Pro (`deepseek:deepseek-v4-pro`, thinking off), 13 recorded incidents × 3
-repeats = 39 replayed runs per eval, plus a DeepSeek V4 Pro judge. How the incidents
+DeepSeek V4 Pro (`deepseek:deepseek-v4-pro`, thinking off), 3 repeats of every recorded
+incident, plus a DeepSeek V4 Pro judge. The current eval has 14 incidents (42 runs); the
+first had 13 (39 runs). How the incidents
 were recorded and how each metric is computed is in
 [../llm-evaluation.md](../llm-evaluation.md).
 
 ## Current agent (eval `20261217-loopfix`)
 
+### Summary: 14 incidents
+
+| metric | result |
+|---|---|
+| **pass@1** (right finding *and* right fix) | **76%** (32/42), 95% CI 61–87% |
+| standard incidents | 92% (22/24) |
+| hard incidents | 56% (10/18) |
+| pass@3 (passed at least once in 3 repeats) | 93% (13/14 incidents) |
+| pass^3 (passed in all 3 repeats) | 64% (9/14 incidents) |
+| consistent (same answer in all 3 repeats) | 71% (10/14 incidents) |
+| false alarms right | 89% (8/9) |
+| **wrong fix** | **5%** (2/42) |
+| correct root cause (judge 2/2) | 76% (32/42); mean 1.57 / 2 |
+| **grounded evidence** | **99%** (188/190 lines; 18 lines without numbers not checked) |
+| cost per run | $0.016 ($0.69 for all 42 runs) |
+| median time per run | 33 s |
+
+Runs replayed after an API error: 2, both on c09 (see below). No final run ended on an
+API error.
+
+### c09: one product fails after a deploy (added later)
+
+c09 was recorded after the first two evals and replayed with the same agent (no agent
+code changed in between), so it was added to this eval rather than starting a new one.
+The other 13 incidents' runs are unchanged.
+
+| repeat | result | judge |
+|---|---|---|
+| r1 | **passed**: product-catalog, rollback of the deploy (on its 2nd attempt) | 2 |
+| r2 | blamed astronomy-db, no fix (on its 3rd attempt) | 0 |
+| r3 | blamed astronomy-db, no fix | 0 |
+
+The fault fails one product's lookups with a PostgreSQL error text, `could not read block
+in file ... Input/output error`. That reads like disk corruption in the database, so in 2
+of 3 runs the agent blamed astronomy-db, even with a product-catalog deploy 5 s before
+the first error in the evidence. It is the same weakness as lock contention (c12): when
+the errors name a dependency, the agent does not weigh the deploy that started them.
+Neither run proposed a fix, so neither is a wrong fix.
+
+**API errors.** The first attempts of r1 and r2 were cut short by the DeepSeek API: a
+400 (`assistant message with 'tool_calls' must be followed by tool messages`) on the
+second model call, after the right diagnosis, and r2's second attempt by an empty
+account balance (402). Four further c09 replays outside the eval did not show the 400
+again; every tool call in them got its reply. Such runs are now replayed, up to 3
+attempts, as the [method](../llm-evaluation.md#running-it) describes; the failures above
+are the agent's own.
+
+### The loop-guard fix (13 incidents)
+
 The first eval (below) showed that the loop guard was stopping runs that already had
 the right diagnosis. It was fixed in a general way, and all 39 runs were replayed again:
 
-| metric | before (`20261216`) | after (`20261217-loopfix`) |
+| metric (same 13 incidents) | before (`20261216`) | after (`20261217-loopfix`) |
 |---|---|---|
 | **pass@1** | 74% (29/39), 95% CI 59–85% | **79%** (31/39), 95% CI 64–89% |
 | standard incidents | 90% (19/21) | **100%** (21/21) |
@@ -124,20 +174,23 @@ each of them before anything changed; in replay they are counted as failures.
 
 ## Not recorded
 
-16 incidents are defined; 3 could not be recorded fairly and are left out rather than
+16 incidents are defined; 2 could not be recorded fairly and are left out rather than
 recorded without a visible symptom:
 
-- **c09** (failures for a single product): the fault applies to one product only, so
-  the recorder's check that the fault is on, which resolves flags without a product,
-  never sees it switch. Fixable in the recorder.
 - **c10** (email memory leak): at the fast rate the service crashed and restarted before
   the symptom had lasted 150 s; at the slower rate no symptom showed within 12 minutes.
 - **c13** (international shipping slowdown): only about 1 in 9 load-generator orders
   ships abroad, so the slowdown did not move the shipping metrics within 15 minutes.
 
+c09 (failures for a single product) was left out of the first two evals too. Its fault
+is switched through a targeting rule (on for one product only), which overrides the
+flag's default, and the operator code set only the default, so the fault never
+turned on. `tools/flags.py` now switches such a flag through its rule, as the demo's own
+flag UI does, and c09 was recorded (above).
+
 ## Caveats
 
-- **Small sample.** 13 incidents; the 95% interval on pass@1 is 59–85%.
+- **Small sample.** 14 incidents; the 95% interval on pass@1 is 61–87%.
 - **Same model as judge.** The judge is DeepSeek V4 Pro, like the agent, and may favour
   answers written like its own. It is given the ground truth and a fixed rubric; the
   pass, wrong-fix and grounding numbers are graded by code and do not depend on it.
