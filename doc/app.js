@@ -317,6 +317,10 @@ const JOURNEY = [
     fix: "448 calls instead of 874, 2 at a time, with abnormality checks just before and after each capture." },
   { when: "Benchmark", what: "The loop guard stopped runs that already had the right diagnosis",
     fix: "Repeats return the earlier result; the run stops only after 3 rounds in a row with nothing new. pass@1 74% → 79%, wrong fixes 10% → 5%." },
+  { when: "Benchmark recording", what: "One fault never turned on, so its incident could not be recorded",
+    fix: "A fault that targets one product is switched through its targeting rule, as the demo's own flag UI does, and read back for that product." },
+  { when: "Benchmark", what: "Two runs were cut short by the model provider's API, not by the agent",
+    fix: "A run that stops on an API error is replayed, up to 3 attempts; every attempt is kept and the last one counts." },
 ];
 
 // ---------------------------------------------------------------- diagrams
@@ -595,7 +599,7 @@ function failuresChart(before, after) {
       if (v > 0) {
         const bar = el("svg:path", { class: "bar", d: roundedBar(m.l, y, w, bh, 4, "right"), fill: color, tabindex: "0",
           "aria-label": `${c}, ${name.toLowerCase()}: ${v} runs` });
-        attachTip(bar, `<strong>${c}</strong>${name}: ${v} of 39 runs`);
+        attachTip(bar, `<strong>${c}</strong>${name}: ${v} of ${s.n} runs`);
         svg.append(bar);
       }
       svg.append(el("svg:text", { class: "value", x: m.l + w + 6, y: y + bh - 3 }, String(v)));
@@ -627,6 +631,11 @@ function matrixChart(cases, runs) {
     for (const e of ["before", "after"]) {
       for (let r = 1; r <= 3; r++) {
         const run = find(e, c.id, r);
+        if (!run) {
+          grid.append(el("div", { class: "cell none", title: "recorded after this eval",
+            "aria-label": `${c.id} ${e} run ${r}: not in this eval` }, "–"));
+          continue;
+        }
         const ok = run.p;
         const fix = run.act === "none" ? "no fix" : `${run.act}(${run.tgt})`;
         const cell = el("button", { type: "button", class: `cell ${ok ? "pass" : "fail"}`,
@@ -655,39 +664,38 @@ function caseTable(cases) {
   $$("th", table).forEach(th => th.classList.remove("num"));
 }
 
-function tiles(before, after) {
+function tiles(now) {
   const box = $("#result-tiles");
-  const delta = (a, b, fmt, better = "up") => {
-    if (Math.abs(a - b) < 1e-9) return ["no change", "flat"];
-    const improved = better === "up" ? b > a : b < a;
-    return [`was ${fmt(a)}`, improved ? "" : "flat"];
-  };
   const items = [
-    [pct(after.pass1), `pass@1, 95% CI ${pct(after.ci[0])}–${pct(after.ci[1])}`, delta(before.pass1, after.pass1, pct)],
-    [pct(after.standard), "standard incidents passed", delta(before.standard, after.standard, pct)],
-    [`${after.wrongFix} of ${after.n}`, "runs with a wrong fix", delta(before.wrongFix, after.wrongFix, String, "down")],
-    [String(after.loopStops), "runs stopped by the loop guard", delta(before.loopStops, after.loopStops, String, "down")],
-    [pct(after.grounded), "evidence lines grounded", delta(before.grounded, after.grounded, pct)],
-    [`$${after.cost.toFixed(3)}`, "model cost per run", ["", "flat"]],
-    [`${Math.round(after.time)} s`, "median time per run", ["", "flat"]],
-    [Math.round(after.tokens).toLocaleString("en"), "tokens per run", ["", "flat"]],
+    [pct(now.pass1), `pass@1, 95% CI ${pct(now.ci[0])}–${pct(now.ci[1])}`],
+    [pct(now.standard), "standard incidents passed"],
+    [`${now.wrongFix} of ${now.n}`, "runs with a wrong fix"],
+    [String(now.loopStops), "runs stopped by the loop guard"],
+    [pct(now.grounded), "evidence lines grounded"],
+    [`$${now.cost.toFixed(3)}`, "model cost per run"],
+    [`${Math.round(now.time)} s`, "median time per run"],
+    [Math.round(now.tokens).toLocaleString("en"), "tokens per run"],
   ];
-  for (const [num, label, [d, cls]] of items) {
+  for (const [num, label] of items) {
     const t = el("div", { class: "tile" });
     t.append(el("span", { class: "num" }, num), el("span", { class: "label" }, label));
-    if (d) t.append(el("span", { class: `delta ${cls}` }, d));
     box.append(t);
   }
-  const hero = { pass1: pct(after.pass1), standard: pct(after.standard), grounded: pct(after.grounded), cost: `$${after.cost.toFixed(3)}` };
+  const hero = { pass1: pct(now.pass1), runs: String(now.n), standard: pct(now.standard),
+                 grounded: pct(now.grounded), cost: `$${now.cost.toFixed(3)}` };
   $$("[data-stat]").forEach(n => { if (hero[n.dataset.stat]) n.textContent = hero[n.dataset.stat]; });
 }
 
 function initCharts() {
   const data = window.EVAL;
   if (!data) return;
-  const before = stats(data.runs.filter(r => r.e === "before"), data.cases);
-  const after = stats(data.runs.filter(r => r.e === "after"), data.cases);
-  tiles(before, after);
+  const beforeRuns = data.runs.filter(r => r.e === "before");
+  const shared = new Set(beforeRuns.map(r => r.c));
+  const afterRuns = data.runs.filter(r => r.e === "after");
+  // Tiles: the current eval. Before/after charts: only incidents in both evals.
+  const before = stats(beforeRuns, data.cases);
+  const after = stats(afterRuns.filter(r => shared.has(r.c)), data.cases);
+  tiles(stats(afterRuns, data.cases));
   metricsChart(before, after);
   matrixChart(data.cases, data.runs);
   failuresChart(before, after);

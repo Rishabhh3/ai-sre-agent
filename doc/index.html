@@ -46,12 +46,12 @@
   </p>
 
   <div class="tiles" aria-label="Headline numbers">
-    <div class="tile"><span class="num" data-stat="pass1">79%</span><span class="label">pass@1 on 39 replayed incident runs</span></div>
+    <div class="tile"><span class="num" data-stat="pass1">79%</span><span class="label">pass@1 on <span data-stat="runs">42</span> replayed incident runs</span></div>
     <div class="tile"><span class="num" data-stat="standard">100%</span><span class="label">of standard incidents solved</span></div>
     <div class="tile"><span class="num" data-stat="grounded">99%</span><span class="label">of evidence lines grounded in tool output</span></div>
     <div class="tile"><span class="num">4 / 4</span><span class="label">live fault tests: fixed and verified</span></div>
     <div class="tile"><span class="num" data-stat="cost">$0.016</span><span class="label">model cost per investigation</span></div>
-    <div class="tile"><span class="num">298</span><span class="label">automated tests</span></div>
+    <div class="tile"><span class="num">301</span><span class="label">automated tests</span></div>
   </div>
 
   <div class="grid three">
@@ -472,7 +472,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
       </div>
     </details>
     <details>
-      <summary>The 13 incidents</summary>
+      <summary>The 14 incidents</summary>
       <div class="body"><div class="table-wrap"><table id="case-table"></table></div></div>
     </details>
     <details>
@@ -483,7 +483,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
           <li><strong>The symptom must last 150 s</strong>, like an alert rule's <code>for:</code> clause, so the evidence exists when the agent looks.</li>
           <li><strong>The recorder's own load.</strong> An early 8-way parallel capture coincided with slowdowns in several services. The capture was cut to 448 calls at 2 at a time, and each recording stores what was abnormal just before and after it; a disturbed false alarm is recaptured.</li>
           <li><strong>Cleanup</strong> turns the fault off, restarts what the fault left behind, and deletes the change-log rows the case made.</li>
-          <li><strong>Left out, not faked.</strong> 3 of 16 defined incidents never showed a lasting symptom and are excluded.</li>
+          <li><strong>Left out, not faked.</strong> 2 of 16 defined incidents never showed a lasting symptom and are excluded.</li>
         </ul>
       </div>
     </details>
@@ -493,9 +493,10 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
 <!-- ===================================================== RESULTS -->
 <section id="results" tabindex="-1" aria-labelledby="results-h">
   <h2 id="results-h">Benchmark results</h2>
-  <p class="muted">DeepSeek V4 Pro (thinking off), 13 incidents × 3 repeats = 39 runs per eval. "Before" is the first
-  eval; "after" is the same incidents after the loop-guard fix described below. All numbers on this page are
-  computed from the run records.</p>
+  <p class="muted">DeepSeek V4 Pro (thinking off), 14 incidents × 3 repeats = 42 runs in the current eval; the tiles
+  show it. The charts compare the first eval ("before") with the current one ("after") on the 13 incidents both
+  have, around the loop-guard fix described below. c09 was recorded later and is in the current eval only. All
+  numbers on this page are computed from the run records.</p>
 
   <div class="tiles" id="result-tiles"></div>
 
@@ -556,7 +557,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
     <div class="card">
       <h3 style="margin-top:0">Known limits</h3>
       <ul>
-        <li><strong>Small sample.</strong> 13 recorded incidents; the pass@1 interval spans about 25 points.</li>
+        <li><strong>Small sample.</strong> 14 recorded incidents; the pass@1 interval spans about 25 points.</li>
         <li><strong>Same model as judge.</strong> The judge may favour answers written like its own; pass, wrong-fix and grounding are graded by code.</li>
         <li><strong>Custom incidents</strong>, not a public benchmark: not comparable with published numbers.</li>
         <li><strong>Frozen snapshots.</strong> A replayed model that would have waited and looked again sees the same numbers.</li>
@@ -567,10 +568,10 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
     <div class="card">
       <h3 style="margin-top:0">Next steps</h3>
       <ul>
-        <li>Hard reasoning cases: lock contention (blame the deploy that takes the locks, not the database) and faults with nothing in the change log to blame.</li>
+        <li>Hard reasoning cases: errors that name a dependency (c09, c12: blame the deploy that started them, not the database) and faults with nothing in the change log to blame.</li>
         <li>Tell the agent the monitoring stack is not part of the service under alert (two false-alarm misses blamed Jaeger).</li>
         <li>Compare models on the same snapshots, local ones included.</li>
-        <li>Record the 3 missing incidents and add new, unseen ones to test the fix honestly.</li>
+        <li>Record the 2 missing incidents and add new, unseen ones to test the fix honestly.</li>
         <li>A rolling baseline, so normal ranges follow slow drift.</li>
       </ul>
     </div>

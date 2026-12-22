@@ -55,8 +55,8 @@ each capture. On a false alarm, it captures again if the shop was disturbed.
 
 ## The incidents
 
-[`llm_eval/cases.py`](../llm_eval/cases.py) defines 16 incidents. 13 were recorded; the
-other 3 never showed a lasting symptom and are left out (see the
+[`llm_eval/cases.py`](../llm_eval/cases.py) defines 16 incidents. 14 were recorded; the
+other 2 never showed a lasting symptom and are left out (see the
 [results](results/llm-evaluation.md#not-recorded)).
 
 | kind | cases | what a right answer is |
@@ -78,7 +78,7 @@ Graded by code ([`llm_eval/grade.py`](../llm_eval/grade.py)), for every run:
 
 | metric | meaning |
 |---|---|
-| **passed** | False alarm: no problem reported and no fix. Fault: the right service, the right action and the right target (the cause change's id for a rollback). The investigation must not have been cut short by an API error. |
+| **passed** | False alarm: no problem reported and no fix. Fault: the right service, the right action and the right target (the cause change's id for a rollback). The investigation must not have been cut short by an API error (see below: such a run is replayed). |
 | **wrong fix** | A fix was proposed and it is not the right one. This is the costliest error: one click would apply it to the live shop. |
 | **grounded** | The prompt asks for evidence "copied from a tool result". An evidence line is grounded when every number in it appears in a tool result the model was shown, within rounding. A made-up or misremembered number fails. Lines without numbers are counted apart. |
 | cost, tokens, tool calls, time | From the agent's own run record. |
@@ -118,7 +118,14 @@ uv run python -m llm_eval.summarize --eval-id E        # tables -> results/llm-e
 ```
 
 A run that stops part way continues where it left off when started again with the same
-eval id. Other models can be run the same way, side by side as separate processes. A
+eval id.
+
+**API errors.** A run that the model provider's API cut short (an outage, a rejected
+request, an empty balance) says nothing about the agent's decision. Starting the eval
+again replays it, up to 3 attempts in all; after that, its failure stands. Each attempt
+is traced and judged under its own id (`...-r2-a2`), every attempt stays in
+`runs.jsonl`, the last one counts, and the summary says how many runs were replayed.
+A run that ends any other way, right or wrong, is never replayed. Other models can be run the same way, side by side as separate processes. A
 local Ollama model should run only when nothing is recording, because it competes with
 the shop for the machine.
 
@@ -131,5 +138,5 @@ the shop for the machine.
   one. The summary reports how often that happened.
 - **The groundedness check is lenient.** It checks numbers, not claims. A real number
   quoted for the wrong service still passes.
-- **Small samples.** 13 incidents × 3 repeats is 39 runs. The confidence
+- **Small samples.** 14 incidents × 3 repeats is 42 runs. The confidence
   intervals show how much the numbers could move.

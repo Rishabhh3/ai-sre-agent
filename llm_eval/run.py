@@ -10,6 +10,10 @@ Each run is one JSON line in results/llm-eval/runs.jsonl; its full transcript go
 results/llm-eval/transcripts/. With Langfuse configured, each run is traced (tags
 llm-eval, the eval id and the case) and gets scores: passed, wrong_fix, grounded.
 
+A run the provider's API cut short ("API error" as its stop reason) is replayed when the
+eval is started again, up to MAX_ATTEMPTS times; after that its failure stands. Every
+attempt stays in runs.jsonl, and the last one per case and repeat is the one counted.
+
 Runs of one model go one at a time (a local model, and free-tier rate limits, are
 shared); run several models side by side as separate processes.
 """
@@ -29,6 +33,7 @@ from dotenv import load_dotenv
 RESULTS = Path("results/llm-eval")
 RUNS = RESULTS / "runs.jsonl"
 APPROVE = {"decision": "approve", "approver": "llm-eval (dry run)"}
+MAX_ATTEMPTS = 3  # per case and repeat, for runs cut short by an API error
 
 
 def _setup_env(args: argparse.Namespace) -> None:
@@ -52,7 +57,7 @@ def label(model: str, options: dict) -> str:
 
 
 async def replay_one(case, snapshot: dict, llm, settings_kw: dict, eval_id: str, model: str,
-                     options: dict, repeat: int) -> dict:
+                     options: dict, repeat: int, attempt: int = 1) -> dict:
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.types import Command
 
@@ -66,6 +71,8 @@ async def replay_one(case, snapshot: dict, llm, settings_kw: dict, eval_id: str,
     settings = Settings(**settings_kw, log=notes.append)
     run_id = uuid.uuid4().hex[:12]
     thread_id = f"llm-eval-{eval_id}-{label(model, options)}-{case.id}-r{repeat}"
+    if attempt > 1:
+        thread_id += f"-a{attempt}"  # its own trace, and its own judge verdict
     trace = tracing.start(thread_id, run_id, model, extra_tags=("llm-eval", eval_id, case.id))
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 200, **trace.config}
     graph = build_graph(llm, tools, settings, checkpointer=InMemorySaver())
@@ -97,7 +104,7 @@ async def replay_one(case, snapshot: dict, llm, settings_kw: dict, eval_id: str,
     calls = [r for r in history if r.get("phase") == "investigate"
              and not str(r.get("outcome", "")).startswith("refused")]
     row = {
-        "eval_id": eval_id, "case": case.id, "repeat": repeat, "model": model,
+        "eval_id": eval_id, "case": case.id, "repeat": repeat, "attempt": attempt, "model": model,
         "label": label(model, options), "options": options, "thread_id": thread_id,
         "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "seconds": round(seconds, 1),
         "error": error, "stop_reason": state.get("stop_reason"),
@@ -184,7 +191,7 @@ async def main_async(args: argparse.Namespace) -> None:
     settings_kw = {"model": model, "structured_method": structured_method(), "dry_run": True,
                    "context_limit": num_ctx(),
                    "report_dir": RESULTS / "reports" / args.eval_id / label(model, options)}
-    done = _done(args.eval_id, label(model, options))
+    done, attempts = _done(args.eval_id, label(model, options))
     RUNS.parent.mkdir(parents=True, exist_ok=True)
     for repeat in range(1, args.repeats + 1):  # every case once, then again: spreads out drift
         for case in cases:
@@ -192,7 +199,7 @@ async def main_async(args: argparse.Namespace) -> None:
                 continue
             snapshot = load(DATASET / f"{case.id}.json.gz")
             row = await replay_one(case, snapshot, llm, settings_kw, args.eval_id, model,
-                                   options, repeat)
+                                   options, repeat, attempts.get((case.id, repeat), 0) + 1)
             with RUNS.open("a") as f:
                 f.write(json.dumps(row, default=str) + "\n")
             g = row["grade"]
@@ -205,18 +212,32 @@ async def main_async(args: argparse.Namespace) -> None:
                   flush=True)
 
 
-def _done(eval_id: str, lab: str) -> set[tuple[str, int]]:
-    """Runs already in the log for this eval and model: a restarted eval continues."""
-    done = set()
+def api_error(row: dict) -> bool:
+    """The provider's API cut the run short: a failure of the service, not of the agent."""
+    return str(row.get("stop_reason") or "").startswith("API error")
+
+
+def _done(eval_id: str, lab: str) -> tuple[set[tuple[str, int]], dict[tuple[str, int], int]]:
+    """Runs already in the log for this eval and model, so a restarted eval continues:
+    (done, API-error attempts so far). A crashed run, or one cut short by an API error
+    fewer than MAX_ATTEMPTS times, is not done."""
+    done: set[tuple[str, int]] = set()
+    attempts: dict[tuple[str, int], int] = {}
     if RUNS.exists():
         for line in RUNS.read_text().splitlines():
             try:
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if r.get("eval_id") == eval_id and r.get("label") == lab and not r.get("error"):
-                done.add((r["case"], r["repeat"]))
-    return done
+            if r.get("eval_id") != eval_id or r.get("label") != lab or r.get("error"):
+                continue
+            key = (r["case"], r["repeat"])
+            if api_error(r):
+                attempts[key] = attempts.get(key, 0) + 1
+                if attempts[key] < MAX_ATTEMPTS:
+                    continue
+            done.add(key)
+    return done, attempts
 
 
 def main() -> None:

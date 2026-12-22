@@ -85,8 +85,11 @@ async def judge_all(eval_id: str, judge_model: str) -> None:
     llm = make_model().with_structured_output(Verdict, method=structured_method(),
                                               include_raw=True)
     judged = {j["thread_id"] for j in _rows(JUDGMENTS) if j.get("judge") == judge_model}
-    runs = [r for r in _rows(RESULTS / "runs.jsonl")
-            if r.get("eval_id") == eval_id and not r.get("error") and r["thread_id"] not in judged]
+    latest: dict[tuple, dict] = {}  # the attempt that counts (llm_eval.run: API-error replays)
+    for r in _rows(RESULTS / "runs.jsonl"):
+        if r.get("eval_id") == eval_id and not r.get("error"):
+            latest[(r["label"], r["case"], r["repeat"])] = r
+    runs = [r for r in latest.values() if r["thread_id"] not in judged]
     print(f"judging {len(runs)} runs of eval {eval_id} with {model_id()}")
     langfuse = _langfuse()
     for r in runs:
