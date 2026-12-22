@@ -261,6 +261,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .matrix .cell.pass { background: var(--good); }
 .matrix .cell.fail { background: var(--critical); }
+.matrix .cell.none { color: var(--text-2); border: 1px dashed var(--border); font-weight: 400; }
 .matrix .cell:hover, .matrix .cell:focus-visible { outline: 3px solid var(--text); outline-offset: 0; }
 .matrix .spacer { width: 0.75rem; }
 .matrix .diff-hard { color: var(--text-2); font-size: 0.75rem; margin-left: 0.3rem; }
