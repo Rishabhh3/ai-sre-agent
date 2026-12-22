@@ -23,6 +23,12 @@ How to work:
   cannot confirm an alert: its latency or error numbers say nothing about users.
 - A recent change on its own is NOT evidence. It matters only if its time fits when the
   symptom started.
+- Error text can name a dependency (a database, a cache, another service) and still be
+  caused by a change to the service that reports it. If errors START in one service (it
+  is the origin in traces) and a change to THAT service came minutes before the first
+  error, that service and that change are the root cause, unless the dependency shows
+  trouble of its own: errors in its own logs or traces, abnormal metrics of its own, or
+  other services failing against it too. A dependency with none of these is a bystander.
 - An alert can fire early, or name the place where a problem will show up later. If one
   service is far outside its normal range (several times its baseline, restarts, crashes,
   memory climbing toward its limit) and that started shortly after a recent change to the
@@ -71,6 +77,7 @@ PROPOSE_SYSTEM = """You are an on-call engineer. An investigation produced the f
 Choose ONE remediation step, or none. Prefer the least drastic step that fits the evidence:
 - rollback_change(change_id): only if a recent change to the blamed service fits the timing of
   the symptom (it happened shortly before the symptom started). target = the change id.
+  It is reversible, so it fits even when the mechanism is not fully understood.
 - restart_service(service): only if the blamed service is stuck in a bad state and there is no
   change that explains it. target = the service name.
 - scale_service(service): only if the evidence shows the blamed service running out of memory
