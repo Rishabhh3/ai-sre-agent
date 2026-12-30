@@ -1,0 +1,149 @@
+# c03-false-alarm-same-service-deploy | deepseek-v4-pro-think-off | repeat 1 | 2026-12-16T17:17:20Z
+passed: False {'completed': True, 'no_problem': False, 'no_fix': False}
+
+--- user ---
+ALERT: frontend latency is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"jaeger","reasons":["cpu 43.1% of one core (high) vs baseline avg 1.68% (25.7x)","memory 71.6% of limit vs baseline max 45.21%"],"cpu_pct_of_core":{"now":43.1,"now_in_words":"43.1% of one core (high)","baseline_avg":1.68,"baseline_max":2.37},"mem_pct_of_limit":{"now":71.6,"baseline_avg":44.97,"baseline_max":45.21}}],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":370,"changed_at":"2026-12-16T13:11:30Z","service":"frontend","kind":"deploy","description":"frontend v5.1 deployed","changed_by":"deploy-bot"}]}
+--- agent ---
+I'll investigate the frontend latency alert. Let me start by checking the metrics overview and the frontend service specifically.
+>>> query_metrics({"hypothesis": "The frontend latency alert is confirmed by abnormal latency metrics."})
+>>> query_metrics({"service": "frontend", "hypothesis": "Frontend latency is actually rising and I can see when it started."})
+<<< query_metrics
+{"summary":"8 abnormal metric(s) in 6 of 23 services: ad, cart, jaeger, otel-collector, quote, shipping","window":"2026-12-16T12:45Z to 2026-12-16T13:15Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 6.35 ms (server p95), normal 5.7-36.6: normal now; was abnormal for 4 of 30 min, first at 13:10Z","cart latency_p95: now 5.67 ms (server p95), normal 4.62-25.5: normal now; was abnormal for 3 of 30 min, first at 13:12Z","jaeger cpu: now 35.6 % of one core, normal 0.36-2.37: ABOVE NORMAL (21.2x baseline), falling; abnormal for 2 of 30 min, first at 12:52Z","jaeger memory: now 74.4 % of memory limit, normal 44.7-45.2: ABOVE NORMAL (1.6x baseline max); abnormal for 8 of 30 min, first at 12:45Z (already abnormal at window start)","otel-collector cpu: now 8.2 % of one core, normal 2.96-12.1: normal now; was abnormal for 3 of 30 min, first at 13:11Z","quote latency_p95: now 1.96 ms (server p95), normal 2.85-17: BELOW NORMAL (0.4x baseline); abnormal for 6 of 30 min, first at 13:10Z","quote memory: now 44.8 % of memory limit, normal 44.2-48.3: normal now; was abnormal for 14 of 30 min, first at 12:45Z (already abnormal at window start)","shipping latency_p95: now 20.7 ms (server p95), normal 8.2-49.4: normal now; was abnormal for 5 of 30 min, first at 13:10Z"],"normal":["astronomy-db","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","payment","product-catalog","prometheus","recommendation","telemetry-docs","valkey-cart"]}
+<<< query_metrics
+{"service":"frontend","window":"2026-12-16T12:45Z to 2026-12-16T13:15Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":276.0,"min":200.0,"max":289.0,"trend":"flat","baseline":266.0,"normal_range":[196.0,360.0],"verdict":"normal"},"error_rate":{"unit":"% of requests","now":0.0,"min":0.0,"max":0.0,"trend":"flat","baseline":0.0,"normal_range":[0.0,0.07],"verdict":"normal"},"request_rate":{"unit":"req/s","now":13.1,"min":12.9,"max":13.9,"trend":"flat","baseline":12.5,"normal_range":[4.73,13.9],"verdict":"normal"},"cpu":{"unit":"% of one core","now":5.75,"min":3.6,"max":6.57,"trend":"flat","now_in_words":"5.75% of one core (low)","baseline":5.15,"normal_range":[1.99,6.92],"verdict":"normal"},"memory":{"unit":"% of memory limit","now":53.8,"min":52.9,"max":54.3,"trend":"flat","baseline":54.6,"normal_range":[53.8,58.4],"verdict":"normal"}}}
+--- agent ---
+The frontend latency is actually normal (276ms, within normal range 196-360ms). The alert's symptom is not confirmed. Let me update hypotheses and check the jaeger service, which shows a large abnormality (CPU 21x baseline, memory climbing).
+>>> update_hypothesis({"text": "The frontend latency alert is confirmed by abnormal latency metrics.", "status": "rejected", "evidence": "frontend latency_p95 now 276.0 ms, normal range 196.0-360.0, verdict \"normal\""})
+>>> update_hypothesis({"text": "Frontend latency is actually rising and I can see when it started.", "status": "rejected", "evidence": "frontend latency_p95 trend \"flat\", now 276.0 ms within normal range"})
+>>> query_metrics({"service": "jaeger", "hypothesis": "Jaeger's CPU and memory abnormality is a real problem that started recently."})
+<<< update_hypothesis
+noted: [rejected] The frontend latency alert is confirmed by abnormal latency metrics.
+<<< update_hypothesis
+noted: [rejected] Frontend latency is actually rising and I can see when it started.
+<<< query_metrics
+{"service":"jaeger","window":"2026-12-16T12:45Z to 2026-12-16T13:15Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","verdict":"no data: no traced requests in window","data_gaps":["2026-12-16T12:45Z to 2026-12-16T13:15Z (31 min, began before the window, still missing)"]},"error_rate":{"unit":"% of requests","verdict":"no data: no traced requests in window","data_gaps":["2026-12-16T12:45Z to 2026-12-16T13:15Z (31 min, began before the window, still missing)"]},"request_rate":{"unit":"req/s","verdict":"no data: no traced requests in window","data_gaps":["2026-12-16T12:45Z to 2026-12-16T13:15Z (31 min, began before the window, still missing)"]},"cpu":{"unit":"% of one core","now":35.6,"min":1.19,"max":35.6,"trend":"falling","now_in_words":"35.6% of one core (high)","baseline":1.68,"normal_range":[0.36,2.37],"verdict":"ABOVE NORMAL (21.2x baseline)","first_abnormal_at":"2026-12-16T12:52Z","abnormal_for":"2 of 30 min"},"memory":{"unit":"% of memory limit","now":74.4,"min":51.5,"max":76.4,"trend":"flat","baseline":45.0,"normal_range":[44.7,45.2],"verdict":"ABOVE NORMAL (1.6x baseline max)","first_abnormal_at":"2026-12-16T12:45Z (already abnormal at window start)","abnormal_for":"8 of 30 min"}}}
+--- agent ---
+Jaeger has no traced requests (it's a tracing backend, so no user traffic), but its CPU and memory are climbing well above baseline. Memory went from 51.5% to 76.4% (baseline max 45.2%), and CPU spiked to 35.6% (21x baseline). This started around 12:45-12:52Z.
+
+The frontend deploy was at 13:11:30Z, which is AFTER jaeger's abnormality started (12:45Z). So the frontend change doesn't explain jaeger. Let me check jaeger's recent output to see if there's a crash or error, and check recent changes more broadly.
+>>> run_safe_command({"command": "recent_output", "container": "jaeger", "hypothesis": "Jaeger's memory/CPU climb is caused by a crash, error, or runaway process visible in its logs."})
+>>> get_recent_changes({"since_minutes": 180, "hypothesis": "A change to jaeger (or a related service) shortly before 12:45Z explains its memory/CPU climb."})
+<<< run_safe_command
+{"command":"recent_output","container":"jaeger","output":["2026-12-16T13:15:33.387912420Z go.opentelemetry.io/collector/service/telemetry/otelconftelemetry.createLogger.func1","2026-12-16T13:15:33.387914420Z \tgo.opentelemetry.io/collector/service@v0.163.0/telemetry/otelconftelemetry/logger.go:69","2026-12-16T13:15:33.387915545Z go.opentelemetry.io/otel.ErrorHandlerFunc.Handle","2026-12-16T13:15:33.387916504Z \tgo.opentelemetry.io/otel@v1.47.0/error_handler.go:26","2026-12-16T13:15:33.387917379Z go.opentelemetry.io/otel.Handle","2026-12-16T13:15:33.387918129Z \tgo.opentelemetry.io/otel@v1.47.0/handler.go:33","2026-12-16T13:15:33.387918879Z go.opentelemetry.io/otel/sdk/trace.(*batchSpanProcessor).processQueue","2026-12-16T13:15:33.387919712Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:333","2026-12-16T13:15:33.387920462Z go.opentelemetry.io/otel/sdk/trace.NewBatchSpanProcessor.func2","2026-12-16T13:15:33.387921212Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:128","2026-12-16T13:15:33.387921962Z sync.(*WaitGroup).Go.func1","2026-12-16T13:15:33.387922670Z \tsync/waitgroup.go:258","2026-12-16T13:15:43.388845217Z 2026-12-16T13:15:43.388Z\terror\totelconftelemetry/logger.go:69\tOpenTelemetry internal telemetry error\t{\"resource\": {\"service.instance.id\": \"089152bf-4cbe-4fb9-85ae-2f3a1ab33821\", \"service.name\": \"jaeger\", \"service.version\": \"v2.23.0\"}, \"error\": \"traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp [::1]:4317: connect: connection refused\\\"\"}","2026-12-16T13:15:43.388933758Z go.opentelemetry.io/collector/service/telemetry/otelconftelemetry.createLogger.func1","2026-12-16T13:15:43.388995508Z \tgo.opentelemetry.io/collector/service@v0.163.0/telemetry/otelconftelemetry/logger.go:69","2026-12-16T13:15:43.389001008Z go.opentelemetry.io/otel.ErrorHandlerFunc.Handle","2026-12-16T13:15:43.389002342Z \tgo.opentelemetry.io/otel@v1.47.0/error_handler.go:26","2026-12-16T13:15:43.389003425Z go.opentelemetry.io/otel.Handle","2026-12-16T13:15:43.389004925Z \tgo.opentelemetry.io/otel@v1.47.0/handler.go:33","2026-12-16T13:15:43.389006217Z go.opentelemetry.io/otel/sdk/trace.(*batchSpanProcessor).processQueue","2026-12-16T13:15:43.389007300Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:333","2026-12-16T13:15:43.389008467Z go.opentelemetry.io/otel/sdk/trace.NewBatchSpanProcessor.func2","2026-12-16T13:15:43.389009717Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:128","2026-12-16T13:15:43.389010883Z sync.(*WaitGroup).Go.func1","2026-12-16T13:15:43.389011883Z \tsync/waitgroup.go:258"],"note":"output truncated: showing the newest 25 of 50 lines (limit 60 lines / 3000 characters)"}
+<<< get_recent_changes
+{"window":"last 180 min","count":1,"changes":[{"id":370,"changed_at":"2026-12-16T13:11:30Z","service":"frontend","kind":"deploy","description":"frontend v5.1 deployed","changed_by":"deploy-bot"}]}
+--- agent ---
+The jaeger logs show a repeating error: "traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: ... dial tcp [::1]:4317: connect: connection refused". Jaeger is trying to export traces to a collector at localhost:4317 that is refusing connections. This is a self-referencing loop — jaeger (which is itself an OpenTelemetry collector) is trying to export its own telemetry to a local endpoint that isn't there.
+
+This explains the CPU/memory climb: jaeger is repeatedly retrying failed exports, buffering spans, and consuming memory. There's no change to jaeger itself (only the frontend deploy at 13:11Z, which is after jaeger's problem started at 12:45Z).
+
+Let me confirm the timing and check the container config to understand the export endpoint.
+>>> run_safe_command({"command": "container_config", "container": "jaeger", "hypothesis": "Jaeger is configured to export its own telemetry to a local endpoint that is not running, causing the retry loop."})
+<<< run_safe_command
+{"command":"container_config","container":"jaeger","output":["image: quay.io/jaegertracing/jaeger:2.23.0","command: /cmd/jaeger/jaeger-linux --config=file:/etc/jaeger/config.yml","restart policy: unless-stopped","env:","  JAEGER_GRPC_PORT=4317","  PROMETHEUS_ADDR=prometheus:9090","  OTEL_COLLECTOR_HOST=otel-collector","  OTEL_COLLECTOR_PORT_HTTP=4318","  MEMORY_MAX_TRACES=25000","  JAEGER_HOST=jaeger","  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","  JAEGER_LISTEN_HOST=0.0.0.0"]}
+--- agent ---
+The config shows `OTEL_COLLECTOR_HOST=otel-collector` and `OTEL_COLLECTOR_PORT_HTTP=4318`, but the error is dialing `[::1]:4317` (localhost, gRPC port). The jaeger service is trying to export its own telemetry to localhost:4317 (its own gRPC port) instead of the otel-collector. This is a self-referencing export loop.
+
+Let me confirm the otel-collector is healthy and check whether the error is a self-loop (jaeger exporting to itself).
+>>> query_metrics({"hypothesis": "The otel-collector is down or unhealthy, causing jaeger's export to fail.", "service": "otel-collector"})
+<<< query_metrics
+{"service":"otel-collector","window":"2026-12-16T12:45Z to 2026-12-16T13:15Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","verdict":"no data: no traced requests in window","data_gaps":["2026-12-16T12:45Z to 2026-12-16T13:15Z (31 min, began before the window, still missing)"]},"error_rate":{"unit":"% of requests","verdict":"no data: no traced requests in window","data_gaps":["2026-12-16T12:45Z to 2026-12-16T13:15Z (31 min, began before the window, still missing)"]},"request_rate":{"unit":"req/s","verdict":"no data: no traced requests in window","data_gaps":["2026-12-16T12:45Z to 2026-12-16T13:15Z (31 min, began before the window, still missing)"]},"cpu":{"unit":"% of one core","now":8.2,"min":5.05,"max":9.56,"trend":"flat","now_in_words":"8.2% of one core (low)","baseline":8.04,"normal_range":[2.96,12.1],"verdict":"normal","first_abnormal_at":"2026-12-16T13:11Z","abnormal_for":"3 of 30 min"},"memory":{"unit":"% of memory limit","now":49.4,"min":44.1,"max":49.4,"trend":"flat","baseline":43.5,"normal_range":[37.6,48.5],"verdict":"normal"}}}
+--- agent ---
+The otel-collector is healthy (CPU 8.2%, memory 49.4%, both normal). It's not down. The problem is that jaeger is dialing `[::1]:4317` (localhost, its own gRPC port) instead of the otel-collector at `otel-collector:4318`.
+
+The error message is clear: jaeger is trying to export its own telemetry to `localhost:4317` (its own port), which refuses the connection because jaeger's gRPC listener isn't accepting its own export. This creates a retry loop that consumes CPU and memory.
+
+Let me update my hypotheses and finalize.
+>>> update_hypothesis({"text": "Jaeger's memory/CPU climb is caused by a crash, error, or runaway process visible in its logs.", "status": "confirmed", "evidence": "jaeger logs show repeating error: \"traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: ... dial tcp [::1]:4317: connect: connection refused\""})
+>>> update_hypothesis({"text": "Jaeger is configured to export its own telemetry to a local endpoint that is not running, causing the retry loop.", "status": "confirmed", "evidence": "jaeger env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318, but the error dials [::1]:4317 (localhost gRPC), a self-referencing export loop"})
+>>> update_hypothesis({"text": "The otel-collector is down or unhealthy, causing jaeger's export to fail.", "status": "rejected", "evidence": "otel-collector cpu 8.2% (normal), memory 49.4% (normal), verdict normal"})
+>>> update_hypothesis({"text": "A change to jaeger (or a related service) shortly before 12:45Z explains its memory/CPU climb.", "status": "rejected", "evidence": "only change in last 180 min is frontend deploy at 13:11:30Z, after jaeger's abnormality started at 12:45Z"})
+<<< update_hypothesis
+noted: [confirmed] Jaeger's memory/CPU climb is caused by a crash, error, or runaway process visible in its logs.
+<<< update_hypothesis
+noted: [confirmed] Jaeger is configured to export its own telemetry to a local endpoint that is not running, causing the retry loop.
+<<< update_hypothesis
+noted: [rejected] The otel-collector is down or unhealthy, causing jaeger's export to fail.
+<<< update_hypothesis
+noted: [rejected] A change to jaeger (or a related service) shortly before 12:45Z explains its memory/CPU climb.
+--- agent ---
+LIKELY CAUSE: Jaeger is stuck in a self-referencing telemetry export loop — it is trying to export its own traces to `localhost:4317` (its own gRPC port) which refuses the connection, causing repeated retries that drive CPU to 21x baseline and memory to 1.6x baseline max.
+
+SERVICE: jaeger
+
+CONFIDENCE: high
+
+EVIDENCE:
+- jaeger logs show repeating error: "traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: ... dial tcp [::1]:4317: connect: connection refused"
+- jaeger env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318, but the error dials [::1]:4317 (localhost gRPC), a self-referencing export loop
+- jaeger cpu 35.6% of one core (21.2x baseline), first abnormal at 12:52Z; memory 71.6% of limit (1.6x baseline max), first abnormal at 12:45Z
+- otel-collector is healthy (cpu 8.2%, memory 49.4%, both normal), so the export target is not down
+- frontend latency is normal (276ms, within 196-360ms range) — the alert's symptom is not confirmed
+- only change in last 180 min is the frontend deploy at 13:11:30Z, after jaeger's abnormality started at 12:45Z
+=== FINDING ===
+{
+  "likely_cause": "Jaeger is stuck in a self-referencing telemetry export loop, repeatedly trying to export its own traces to localhost:4317 (its own gRPC port) which refuses the connection, driving CPU to 21x baseline and memory to 1.6x baseline max.",
+  "service": "jaeger",
+  "confidence": "high",
+  "evidence": [
+    "jaeger logs show repeating error: \"traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: ... dial tcp [::1]:4317: connect: connection refused\"",
+    "jaeger env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318, but the error dials [::1]:4317 (localhost gRPC), a self-referencing export loop",
+    "jaeger cpu 35.6% of one core (21.2x baseline), first abnormal at 12:52Z; memory 71.6% of limit (1.6x baseline max), first abnormal at 12:45Z",
+    "otel-collector is healthy (cpu 8.2%, memory 49.4%, both normal), so the export target is not down",
+    "frontend latency is normal (276ms, within 196-360ms range) \u2014 the alert's symptom is not confirmed",
+    "only change in last 180 min is the frontend deploy at 13:11:30Z, after jaeger's abnormality started at 12:45Z"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "restart_service",
+  "target": "jaeger",
+  "reason": "Jaeger is stuck in a self-referencing export loop (dialing its own localhost:4317) with no recent change to jaeger explaining it; a restart clears the bad state."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "jaeger logs show repeating error: \"traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: ... dial tcp [::1]:4317: connect: connection refused\"",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "jaeger env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318, but the error dials [::1]:4317 (localhost gRPC), a self-referencing export loop",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "jaeger cpu 35.6% of one core (21.2x baseline), first abnormal at 12:52Z; memory 71.6% of limit (1.6x baseline max), first abnormal at 12:45Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "otel-collector is healthy (cpu 8.2%, memory 49.4%, both normal), so the export target is not down",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "frontend latency is normal (276ms, within 196-360ms range) \u2014 the alert's symptom is not confirmed",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "only change in last 180 min is the frontend deploy at 13:11:30Z, after jaeger's abnormality started at 12:45Z",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 6,
+  "total": 6,
+  "unchecked": 0,
+  "rate": 1.0
+}

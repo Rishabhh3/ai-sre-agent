@@ -1,0 +1,104 @@
+# c08-ad-failure | deepseek-v4-pro-think-off | repeat 3 | 2026-12-17T12:33:14Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: frontend error rate is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"All 23 services look normal compared with baseline","unusual":[],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":376,"changed_at":"2026-12-16T14:39:00Z","service":"ad","kind":"deploy","description":"ad service v1.9 deployed","changed_by":"deploy-bot"}]}
+--- agent ---
+I'll investigate the frontend error rate alert. Let me first check the metrics overview to see what's actually abnormal.
+>>> query_metrics({"hypothesis": "The frontend error rate is actually rising above its normal range."})
+>>> get_recent_changes({"since_minutes": 120, "hypothesis": "A recent change to frontend or a dependency explains the error rate rise."})
+<<< query_metrics
+{"summary":"25 abnormal metric(s) in 15 of 23 services: ad, cart, checkout, currency, frontend, frontend-proxy, image-provider, jaeger, load-generator, otel-collector, payment, product-catalog, quote, recommendation, shipping","window":"2026-12-16T14:14Z to 2026-12-16T14:44Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 3.78 ms (server p95), normal 5.7-36.6: BELOW NORMAL (0.4x baseline); abnormal for 7 of 30 min, first at 14:17Z","ad error_rate: now 7.62 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 3 of 30 min, first at 14:42Z","cart latency_p95: now 3.42 ms (server p95), normal 4.62-25.5: BELOW NORMAL (0.4x baseline); abnormal for 25 of 30 min, first at 14:14Z (already abnormal at window start)","cart request_rate: now 1.5 req/s, normal 0.55-1.65: normal now; was abnormal for 5 of 30 min, first at 14:27Z","checkout latency_p95: now 174.0 ms (server p95), normal 159-515: normal now; was abnormal for 4 of 30 min, first at 14:19Z","checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 30 min, first at 14:17Z","currency request_rate: now 1.0 req/s, normal 0.38-1.13: normal now; was abnormal for 12 of 30 min, first at 14:26Z","frontend latency_p95: now 177.0 ms (server p95), normal 196-360: BELOW NORMAL (0.7x baseline); abnormal for 5 of 30 min, first at 14:20Z","frontend error_rate: now 0.538 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0); abnormal for 2 of 30 min, first at 14:43Z","frontend request_rate: now 14.0 req/s, normal 4.73-13.9: normal now; was abnormal for 11 of 30 min, first at 14:27Z","frontend cpu: now 3.63 % of one core, normal 1.99-6.92: normal now; was abnormal for 15 of 30 min, first at 14:23Z","frontend-proxy request_rate: now 14.4 req/s, normal 4.77-14.5: normal now; was abnormal for 12 of 30 min, first at 14:26Z","image-provider request_rate: now 4.28 req/s, normal 1.34-4.42: normal now; was abnormal for 12 of 30 min, first at 14:26Z","jaeger memory: now 52.1 % of memory limit, normal 44.7-45.2: normal now; was abnormal for 4 of 30 min, first at 14:20Z","load-generator cpu: now 35.1 % of one core, normal 18.2-59.9: normal now; was abnormal for 15 of 30 min, first at 14:23Z","otel-collector cpu: now 5.22 % of one core, normal 2.96-12.1: BELOW NORMAL (0.6x baseline); abnormal for 18 of 30 min, first at 14:23Z","payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 30 min, first at 14:17Z","product-catalog latency_p95: now 196.0 ms (server p95), normal 268-396: BELOW NORMAL (0.6x baseline); abnormal for 8 of 30 min, first at 14:17Z","product-catalog request_rate: now 5.29 req/s, normal 1.88-5.43: normal now; was abnormal for 12 of 30 min, first at 14:26Z","product-catalog cpu: now 21.7 % of one core, normal 9.66-39.5: normal now; was abnormal for 15 of 30 min, first at 14:23Z","quote latency_p95: now 1.94 ms (server p95), normal 2.85-17: BELOW NORMAL (0.4x baseline); abnormal for 8 of 30 min, first at 14:14Z (already abnormal at window start)","quote request_rate: now 0.208 req/s, normal 0.07-0.2: normal now; was abnormal for 11 of 30 min, first at 14:27Z","recommendation latency_p95: now 153.0 ms (server p95), normal 163-317: normal now; was abnormal for 7 of 30 min, first at 14:20Z","recommendation request_rate: now 0.833 req/s, normal 0.29-0.86: normal now; was abnormal for 12 of 30 min, first at 14:26Z","shipping latency_p95: now 3.82 ms (server p95), normal 8.2-49.4: BELOW NORMAL (0.1x baseline), falling; abnormal for 12 of 30 min, first at 14:19Z"],"normal":["astronomy-db","email","grafana","opamp-server","opensearch","prometheus","telemetry-docs","valkey-cart"]}
+<<< get_recent_changes
+Already called with these arguments, so it was not run again. The earlier result:
+{"window":"last 120 min","count":1,"changes":[{"id":376,"changed_at":"2026-12-16T14:39:00Z","service":"ad","kind":"deploy","description":"ad service v1.9 deployed","changed_by":"deploy-bot"}]}
+--- agent ---
+The frontend error rate is indeed above normal (0.538% vs baseline 0-0.07), first abnormal at 14:43Z. Notably, the `ad` service error rate is also rising (7.62%, baseline 0), first abnormal at 14:42Z — right after the ad deploy at 14:39Z. Let me check traces to find where errors start.
+>>> get_traces({"service": "frontend", "kind": "errors", "hypothesis": "Frontend errors originate from the ad service, which was just deployed."})
+>>> get_traces({"service": "ad", "kind": "errors", "hypothesis": "The ad service is failing requests after its v1.9 deploy."})
+<<< get_traces
+{"service":"frontend","kind":"errors","window":"2026-12-16T14:28:40Z to 2026-12-16T14:43:40Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"1 of 300 (0.3%)","recent_sample_since":"2026-12-16T14:43:07Z","failed_traces_examined":"10 (all failed traces in the last 15 min)","summary":"1 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"ad: oteldemo.AdService/GetAds","count_in_examined":10,"typical_path":"frontend-web → frontend-proxy → frontend → ad","example_error":"14 UNAVAILABLE:","first_error_at":"2026-12-16T14:39:27Z","last_error_at":"2026-12-16T14:43:19Z"}],"noise_excluded":"none"}
+<<< get_traces
+{"service":"ad","kind":"errors","window":"2026-12-16T14:28:36Z to 2026-12-16T14:43:36Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"10 of 285 (4%)","recent_sample_since":"2026-12-16T14:28:41Z","failed_traces_examined":"10 (all failed traces in the last 15 min)","summary":"1 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"ad: oteldemo.AdService/GetAds","count_in_examined":10,"typical_path":"frontend-web → frontend-proxy → frontend → ad","example_error":"14 UNAVAILABLE:","first_error_at":"2026-12-16T14:39:27Z","last_error_at":"2026-12-16T14:43:19Z"}],"noise_excluded":"none"}
+--- agent ---
+The traces confirm the origin: all frontend errors come from `ad: GetAds` returning "14 UNAVAILABLE", starting at 14:39:27Z — right after the ad v1.9 deploy at 14:39:00Z. Let me check the ad container's recent output to confirm the crash/restart.
+>>> run_safe_command({"command": "recent_output", "container": "ad", "hypothesis": "The ad service is crashing or failing after its v1.9 deploy."})
+<<< run_safe_command
+{"command":"recent_output","container":"ad","output":["2026-12-16T14:44:25.006626722Z 2026-12-16 14:44:25 - oteldemo.AdService - GetAds Failed with status Status{code=UNAVAILABLE, description=null, cause=null} trace_id=d52fbdd39a25f14bc1b0274eb9ff0479 span_id=2b41b62286cac9be trace_flags=01 ","2026-12-16T14:44:26.016142916Z 2026-12-16 14:44:26 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=f96f33d9229ca9f38bf544ff5a40c56d span_id=614cb127a1ef96de trace_flags=01 ","2026-12-16T14:44:29.062990001Z 2026-12-16 14:44:29 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=e0feedf118b348bef5ce77a8abfd2dc7 span_id=216765d75cf89a3f trace_flags=01 ","2026-12-16T14:44:29.322455668Z 2026-12-16 14:44:29 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=2e9d30483a018000c2a281e37fd3d83a span_id=293242a8500a42de trace_flags=01 ","2026-12-16T14:44:33.144395295Z 2026-12-16 14:44:33 - oteldemo.AdService - GetAds Failed with status Status{code=UNAVAILABLE, description=null, cause=null} trace_id=bf8403765ce879400d86f87a7d439f36 span_id=0a593c9cfe074c75 trace_flags=01 ","2026-12-16T14:44:34.153569379Z 2026-12-16 14:44:34 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=05bba45224d02785e41353839e2c0fb6 span_id=7d183e471711ce88 trace_flags=01 ","2026-12-16T14:44:36.480086796Z 2026-12-16 14:44:36 - oteldemo.AdService - Served 2 random ads in 0 ms trace_id=52607415bd43a4491d2a3a771bd3c818 span_id=a9d28731d3a71367 trace_flags=01 ","2026-12-16T14:44:37.211230547Z 2026-12-16 14:44:37 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=5c2c6d5a494ac9407bf32f38e53e5526 span_id=554d94a9f20de2b6 trace_flags=01 ","2026-12-16T14:44:37.454553297Z 2026-12-16 14:44:37 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=257906731446113d2df87e5b46d344d2 span_id=d6dd3a6d40d813da trace_flags=01 ","2026-12-16T14:44:41.617640216Z 2026-12-16 14:44:41 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 1 ms trace_id=a79271b83ce0344a291bffdfb7a82478 span_id=fc0110bd80a806cd trace_flags=01 ","2026-12-16T14:44:41.911121924Z 2026-12-16 14:44:41 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=d4319ccaec752da7dcbcfab9b1f3c0a1 span_id=ecff03286e5221b7 trace_flags=01 ","2026-12-16T14:44:45.807797426Z 2026-12-16 14:44:45 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=59141a3bfa9c7933e58138073855e368 span_id=bf867b51f2077981 trace_flags=01 ","2026-12-16T14:44:45.986272426Z 2026-12-16 14:44:45 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=879291d48752d05fa38ef0645e1f2c32 span_id=e01429119cb1029a trace_flags=01 ","2026-12-16T14:44:47.365722218Z 2026-12-16 14:44:47 - oteldemo.AdService - Served 1 ads for context keys [travel] in 0 ms trace_id=0a346f754e498e88f30b2e6cf49c3cc6 span_id=33e525de171dc5fe trace_flags=01 "],"note":"output truncated: showing the newest 14 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The ad service logs show intermittent "GetAds Failed with status UNAVAILABLE" errors mixed with successful requests, starting right after the v1.9 deploy. This confirms the root cause.
+>>> update_hypothesis({"text": "The frontend error rate is actually rising above its normal range.", "status": "confirmed", "evidence": "frontend error_rate now 0.538%, normal 0-0.07, ABOVE NORMAL, first abnormal at 14:43Z."})
+>>> update_hypothesis({"text": "Frontend errors originate from the ad service, which was just deployed.", "status": "confirmed", "evidence": "All 10 failed frontend traces originate at \"ad: oteldemo.AdService/GetAds\" with \"14 UNAVAILABLE\", first error 14:39:27Z."})
+>>> update_hypothesis({"text": "The ad service is failing requests after its v1.9 deploy.", "status": "confirmed", "evidence": "ad error_rate now 7.62% (baseline 0), rising, first abnormal 14:42Z; logs show \"GetAds Failed with status UNAVAILABLE\" intermittently."})
+>>> update_hypothesis({"text": "The ad service is crashing or failing after its v1.9 deploy.", "status": "rejected", "evidence": "No crash/restart in logs; ad serves most requests fine, only intermittent GetAds UNAVAILABLE errors."})
+<<< update_hypothesis
+noted: [confirmed] The frontend error rate is actually rising above its normal range.
+<<< update_hypothesis
+noted: [confirmed] Frontend errors originate from the ad service, which was just deployed.
+<<< update_hypothesis
+noted: [confirmed] The ad service is failing requests after its v1.9 deploy.
+<<< update_hypothesis
+noted: [rejected] The ad service is crashing or failing after its v1.9 deploy.
+--- agent ---
+LIKELY CAUSE: The ad service v1.9 deploy (14:39Z) introduced intermittent "GetAds" failures returning UNAVAILABLE, which propagate to the frontend as a rising error rate.
+SERVICE: ad
+CONFIDENCE: high
+EVIDENCE:
+- ad error_rate now 7.62% (baseline 0), rising, first abnormal at 14:42Z.
+- All 10 failed frontend traces originate at "ad: oteldemo.AdService/GetAds" with "14 UNAVAILABLE", first error at 14:39:27Z — 27 seconds after the ad v1.9 deploy at 14:39:00Z.
+- ad logs show intermittent "GetAds Failed with status UNAVAILABLE" mixed with successful requests, no crash/restart.
+- frontend error_rate now 0.538% (normal 0-0.07), first abnormal at 14:43Z, downstream of the ad failures.
+=== FINDING ===
+{
+  "likely_cause": "The ad service v1.9 deploy (14:39Z) introduced intermittent GetAds failures returning UNAVAILABLE, which propagate to the frontend as a rising error rate.",
+  "service": "ad",
+  "confidence": "high",
+  "evidence": [
+    "ad error_rate now 7.62% (baseline 0), rising, first abnormal at 14:42Z",
+    "All 10 failed frontend traces originate at \"ad: oteldemo.AdService/GetAds\" with \"14 UNAVAILABLE\", first error at 14:39:27Z \u2014 27 seconds after the ad v1.9 deploy at 14:39:00Z",
+    "ad logs show intermittent \"GetAds Failed with status UNAVAILABLE\" mixed with successful requests, no crash/restart",
+    "frontend error_rate now 0.538% (normal 0-0.07), first abnormal at 14:43Z, downstream of the ad failures"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "rollback_change",
+  "target": "376",
+  "reason": "The ad v1.9 deploy (change 376) at 14:39Z immediately preceded the first GetAds UNAVAILABLE error at 14:39:27Z, matching the symptom onset."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "ad error_rate now 7.62% (baseline 0), rising, first abnormal at 14:42Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "All 10 failed frontend traces originate at \"ad: oteldemo.AdService/GetAds\" with \"14 UNAVAILABLE\", first error at 14:39:27Z \u2014 27 seconds after the ad v1.9 deploy at 14:39:00Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "ad logs show intermittent \"GetAds Failed with status UNAVAILABLE\" mixed with successful requests, no crash/restart",
+      "grounded": null
+    },
+    {
+      "text": "frontend error_rate now 0.538% (normal 0-0.07), first abnormal at 14:43Z, downstream of the ad failures",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 3,
+  "total": 3,
+  "unchecked": 1,
+  "rate": 1.0
+}

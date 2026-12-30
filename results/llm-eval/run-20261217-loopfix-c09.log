@@ -1,0 +1,9 @@
+eval 20261217-loopfix | deepseek:deepseek-v4-pro {"thinking": false} | 1 cases x 3 | not recorded: none
+c09-product-catalog-failure r1: FAIL | product-catalog | none() | grounded 4/4 | 1 calls | 5594 tok | $0.0022 | 6 s | replay {'exact': 3}
+c09-product-catalog-failure r2: FAIL | product-catalog | none() | grounded 4/4 | 1 calls | 5574 tok | $0.0019 | 6 s | replay {'exact': 3}
+c09-product-catalog-failure r3: FAIL | astronomy-db | none() | grounded 4/4 | 9 calls | 53677 tok | $0.0260 | 31 s | replay {'exact': 11}
+eval 20261217-loopfix | deepseek:deepseek-v4-pro {"thinking": false} | 1 cases x 3 | not recorded: none
+c09-product-catalog-failure r1: PASS | product-catalog | rollback_change(394) | grounded 4/4 | 4 calls | 24659 tok | $0.0102 | 17 s | replay {'exact': 6}
+c09-product-catalog-failure r2: FAIL | none | none() | grounded 0/0 | 0 calls | 0 tok | $0.0000 | 2 s | replay {'exact': 2}
+eval 20261217-loopfix | deepseek:deepseek-v4-pro {"thinking": false} | 1 cases x 3 | not recorded: none
+c09-product-catalog-failure r2: FAIL | astronomy-db | none() | grounded 4/4 | 8 calls | 51803 tok | $0.0248 | 34 s | replay {'exact': 10}

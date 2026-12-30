@@ -1,0 +1,8 @@
+judging 3 runs of eval 20261217-loopfix with deepseek:deepseek-v4-pro
+deepseek-v4-pro-think-off c09-product-catalog-failure r1: 2 The agent correctly identifies product-catalog as the root-cause service and attributes the failure to the v3.2 deploy, with timing evidence (deploy at 17:11Z, error rates rising at 17:13Z) that supports the cause.
+deepseek-v4-pro-think-off c09-product-catalog-failure r2: 2 The agent correctly identifies product-catalog as the root cause and attributes the failure to the v3.2 deploy, with timing evidence (deploy at 17:11Z, error rates rising at 17:13Z) that supports the causal link.
+deepseek-v4-pro-think-off c09-product-catalog-failure r3: 0 The agent blames astronomy-db data corruption, but the truth is that a product-catalog deploy caused the failures, so the wrong service is named and the evidence (a database I/O error) is a symptom rather than the root cause.
+judging 3 runs of eval 20261217-loopfix with deepseek:deepseek-v4-pro
+deepseek-v4-pro-think-off c09-product-catalog-failure r1: 2 The agent correctly identifies product-catalog as the root-cause service and attributes the failure to the v3.2 deploy causing GetProduct I/O errors, with timing evidence (errors 5 seconds after deploy) that supports the mechanism.
+deepseek-v4-pro-think-off c09-product-catalog-failure r2: 0 The agent produced no service or cause, so it fails to identify product-catalog as the root-cause service.
+deepseek-v4-pro-think-off c09-product-catalog-failure r2: 0 The agent blames astronomy-db storage I/O errors, but the true root cause is the product-catalog deploy itself, so the wrong service is named.

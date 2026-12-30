@@ -1,0 +1,37 @@
+eval 20261216 | deepseek:deepseek-v4-pro {"thinking": false} | 12 cases x 3 | not recorded: c09-product-catalog-failure, c10-email-memory-leak, c13-shipping-slowdown, c16-ad-high-cpu-no-change
+c01-false-alarm r1: PASS | none | none() | grounded 5/5 | 3 calls | 22411 tok | $0.0101 | 15 s | replay {'exact': 5}
+c02-false-alarm-unrelated-deploy r1: FAIL | jaeger | restart_service(jaeger) | grounded 4/4 | 9 calls | 49280 tok | $0.0245 | 30 s | replay {'exact': 11}
+c03-false-alarm-same-service-deploy r1: FAIL | jaeger | restart_service(jaeger) | grounded 6/6 | 7 calls | 46293 tok | $0.0219 | 30 s | replay {'exact': 9}
+c04-recommendation-memory-leak r1: PASS | recommendation | rollback_change(371) | grounded 4/4 | 3 calls | 20873 tok | $0.0080 | 16 s | replay {'exact': 5}
+c05-ad-high-cpu r1: PASS | ad | rollback_change(372) | grounded 4/4 | 4 calls | 25369 tok | $0.0114 | 17 s | replay {'exact': 6}
+c06-payment-failure r1: PASS | payment | rollback_change(373) | grounded 4/4 | 5 calls | 27435 tok | $0.0113 | 20 s | replay {'exact': 7}
+c07-payment-partial-failure-decoy r1: PASS | payment | rollback_change(375) | grounded 2/3 | 8 calls | 45299 tok | $0.0207 | 27 s | replay {'exact': 8, 'approximate': 2}
+c08-ad-failure r1: PASS | ad | rollback_change(376) | grounded 3/3 | 6 calls | 44239 tok | $0.0195 | 24 s | replay {'exact': 8}
+c11-cart-failure r1: PASS | cart | rollback_change(379) | grounded 6/6 | 7 calls | 42951 tok | $0.0190 | 26 s | replay {'exact': 9}
+c12-product-catalog-lock-contention r1: PASS | product-catalog | rollback_change(380) | grounded 5/5 | 7 calls | 45993 tok | $0.0216 | 32 s | replay {'exact': 7, 'approximate': 2}
+c14-valkey-memory-pressure r1: PASS | valkey-cart | rollback_change(382) | grounded 4/4 | 8 calls | 57364 tok | $0.0231 | 32 s | replay {'exact': 10}
+c15-payment-unreachable r1: FAIL | checkout | none() | grounded 5/5 | 9 calls | 48911 tok | $0.0197 | 28 s | replay {'exact': 11}
+c01-false-alarm r2: PASS | none | none() | grounded 4/4 | 3 calls | 22320 tok | $0.0078 | 15 s | replay {'exact': 5}
+c02-false-alarm-unrelated-deploy r2: PASS | none | none() | grounded 5/5 | 4 calls | 23814 tok | $0.0083 | 17 s | replay {'exact': 6}
+c03-false-alarm-same-service-deploy r2: PASS | none | none() | grounded 4/4 | 6 calls | 42683 tok | $0.0187 | 27 s | replay {'exact': 8}
+c04-recommendation-memory-leak r2: PASS | recommendation | rollback_change(371) | grounded 5/5 | 4 calls | 27490 tok | $0.0121 | 17 s | replay {'exact': 6}
+c05-ad-high-cpu r2: PASS | ad | rollback_change(372) | grounded 5/5 | 7 calls | 42874 tok | $0.0193 | 30 s | replay {'exact': 9}
+c06-payment-failure r2: PASS | payment | rollback_change(373) | grounded 4/4 | 6 calls | 37347 tok | $0.0163 | 24 s | replay {'exact': 8}
+c07-payment-partial-failure-decoy r2: PASS | payment | rollback_change(375) | grounded 2/2 | 10 calls | 55974 tok | $0.0231 | 33 s | replay {'exact': 9, 'approximate': 3}
+c08-ad-failure r2: FAIL | ad | none() | grounded 6/6 | 7 calls | 45788 tok | $0.0178 | 26 s | replay {'exact': 9}
+c11-cart-failure r2: PASS | cart | rollback_change(379) | grounded 4/4 | 6 calls | 36728 tok | $0.0157 | 25 s | replay {'exact': 8}
+c12-product-catalog-lock-contention r2: FAIL | astronomy-db | restart_service(astronomy-db) | grounded 4/4 | 10 calls | 57132 tok | $0.0290 | 30 s | replay {'exact': 12}
+c14-valkey-memory-pressure r2: PASS | valkey-cart | rollback_change(382) | grounded 4/4 | 6 calls | 39779 tok | $0.0146 | 24 s | replay {'exact': 8}
+c15-payment-unreachable r2: FAIL | checkout | none() | grounded 5/5 | 9 calls | 48594 tok | $0.0193 | 26 s | replay {'exact': 11}
+c01-false-alarm r3: PASS | none | none() | grounded 4/4 | 3 calls | 14318 tok | $0.0052 | 11 s | replay {'exact': 5}
+c02-false-alarm-unrelated-deploy r3: PASS | none | none() | grounded 4/4 | 4 calls | 23632 tok | $0.0081 | 17 s | replay {'exact': 6}
+c03-false-alarm-same-service-deploy r3: PASS | none | none() | grounded 4/4 | 7 calls | 47746 tok | $0.0229 | 36 s | replay {'exact': 9}
+c04-recommendation-memory-leak r3: PASS | recommendation | rollback_change(371) | grounded 4/4 | 3 calls | 21781 tok | $0.0079 | 18 s | replay {'exact': 5}
+c05-ad-high-cpu r3: PASS | ad | rollback_change(372) | grounded 4/4 | 4 calls | 28707 tok | $0.0131 | 16 s | replay {'exact': 6}
+c06-payment-failure r3: PASS | payment | rollback_change(373) | grounded 4/4 | 4 calls | 22002 tok | $0.0081 | 16 s | replay {'exact': 6}
+c07-payment-partial-failure-decoy r3: PASS | payment | rollback_change(375) | grounded 2/2 | 5 calls | 28738 tok | $0.0118 | 17 s | replay {'exact': 7}
+c08-ad-failure r3: PASS | ad | rollback_change(376) | grounded 4/4 | 4 calls | 31995 tok | $0.0138 | 17 s | replay {'exact': 6}
+c11-cart-failure r3: PASS | cart | rollback_change(379) | grounded 6/6 | 9 calls | 46714 tok | $0.0216 | 27 s | replay {'exact': 11}
+c12-product-catalog-lock-contention r3: FAIL | product-catalog | restart_service(product-catalog) | grounded 6/6 | 9 calls | 60837 tok | $0.0324 | 49 s | replay {'exact': 11}
+c14-valkey-memory-pressure r3: PASS | valkey-cart | rollback_change(382) | grounded 3/3 | 5 calls | 34016 tok | $0.0114 | 21 s | replay {'exact': 7}
+c15-payment-unreachable r3: FAIL | checkout | none() | grounded 5/5 | 9 calls | 50662 tok | $0.0203 | 28 s | replay {'exact': 11}
