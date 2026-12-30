@@ -117,6 +117,15 @@ uv run python -m llm_eval.judge --eval-id E            # LLM-as-judge (DeepSeek 
 uv run python -m llm_eval.summarize --eval-id E        # tables -> results/llm-eval/summary-E.md
 ```
 
+**Recording an incident again.** A snapshot is never overwritten, because the published
+results depend on it. A new recording, for example after a tool changed, goes to its own
+folder and is replayed from there under its own eval id:
+
+```bash
+uv run python -m llm_eval.record c05-ad-high-cpu --dataset datasets/new-tools
+uv run python -m llm_eval.run --dataset datasets/new-tools --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E2
+```
+
 A run that stops part way continues where it left off when started again with the same
 eval id.
 

@@ -1,14 +1,24 @@
 """LLM evaluation: snapshot replay, grading, groundedness, statistics, the case list."""
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from langchain_core.messages import ToolMessage
 
 from agent.graph import call_key
+from llm_eval import record, run
 from llm_eval.cases import CASES
 from llm_eval.grade import grade, groundedness, seen_text
-from llm_eval.snapshot import UNKNOWN, ReplayToolbox, grid
+from llm_eval.snapshot import (
+    DATASET,
+    UNKNOWN,
+    ReplayToolbox,
+    grid,
+    load,
+    save,
+    snapshot_path,
+)
 from llm_eval.summarize import wilson
 from tools.scrub import FLAG_TEXT
 
@@ -206,3 +216,37 @@ def test_runs_cut_short_by_an_api_error_are_replayed_up_to_max_attempts(tmp_path
     done, attempts = run._done("E", "m")
     assert done == {("a", 1), ("c", 1), ("f", 1)}
     assert attempts == {("b", 1): 1, ("c", 1): 1, ("f", 1): run.MAX_ATTEMPTS}
+
+
+def test_a_snapshot_is_never_overwritten(tmp_path):
+    path = snapshot_path(tmp_path / "new", "c05-ad-high-cpu")
+    save({"calls": {"a": "first"}}, path)
+    with pytest.raises(FileExistsError):
+        save({"calls": {"a": "second"}}, path)
+    assert load(path) == {"calls": {"a": "first"}}
+
+
+def test_recorder_refuses_recorded_cases_and_accepts_another_folder(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    save({}, snapshot_path(old, "c05-ad-high-cpu"))
+    with pytest.raises(ValueError, match="already recorded"):
+        record.to_record(["c06-payment-failure", "c05-ad-high-cpu"], old)
+    with pytest.raises(ValueError, match="unknown case"):
+        record.to_record(["c99"], new)
+    assert [c.id for c in record.to_record(["c05-ad-high-cpu"], new)] == ["c05-ad-high-cpu"]
+    missing = [c.id for c in record.to_record([], old)]
+    assert "c05-ad-high-cpu" not in missing and len(missing) == len(CASES) - 1
+
+
+def test_an_eval_id_belongs_to_one_dataset(tmp_path, monkeypatch):
+    log = tmp_path / "runs.jsonl"
+    monkeypatch.setattr(run, "RUNS", log)
+    assert run.DATASET == DATASET
+    run._check_dataset("E", DATASET)  # no runs yet
+    log.write_text(json.dumps({"eval_id": "old"}) + "\n"  # logged before the field existed
+                   + json.dumps({"eval_id": "new", "dataset": "datasets/new-tools"}) + "\n")
+    run._check_dataset("old", DATASET)
+    run._check_dataset("new", Path("datasets/new-tools"))
+    for eval_id, dataset in (("old", Path("datasets/new-tools")), ("new", DATASET)):
+        with pytest.raises(SystemExit, match="use a new --eval-id"):
+            run._check_dataset(eval_id, dataset)

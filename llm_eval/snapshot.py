@@ -11,7 +11,7 @@ required argument gets the server's validation-error text, an unknown service th
 own "unknown service" reply. A call that still has no answer raises "no data recorded"
 (counted as a miss; the graph shows the model an error, as for a failed tool).
 
-Snapshot file: datasets/incidents/<case id>.json.gz
+Snapshot file: <dataset folder>/<case id>.json.gz (default folder: datasets/incidents)
   {"case": id, "captured_at": UTC, "meta": {...change ids, symptom...},
    "specs": [{name, description, schema}], "calls": {call key: text}}
 Only tool results are stored: they went through the server's scrub(), like everything
@@ -121,9 +121,14 @@ async def capture(tools: Toolbox, log: Callable[[str], None] = print,
     }
 
 
+def snapshot_path(dataset: Path, case_id: str) -> Path:
+    return dataset / f"{case_id}.json.gz"
+
+
 def save(snapshot: dict, path: Path) -> Path:
+    """Write a new snapshot. An existing one is never overwritten: results depend on it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(path, "wt", encoding="utf-8") as f:
+    with gzip.open(path, "xt", encoding="utf-8") as f:
         json.dump(snapshot, f, ensure_ascii=False, separators=(",", ":"))
     return path
 
