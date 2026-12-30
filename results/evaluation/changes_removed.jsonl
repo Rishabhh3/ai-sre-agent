@@ -45,3 +45,7 @@
 {"id": "394", "changed_at": "2026-12-21 17:11:10.199248+00:00", "service": "product-catalog", "kind": "deploy", "description": "product-catalog v3.2 deployed", "changed_by": "deploy-bot", "hidden_ref": "productCatalogFailure"}
 {"id": "37", "changed_at": "2026-12-30 14:25:53.466137+00:00", "service": "recommendation", "kind": "deploy", "description": "recommendation v2.4 deployed", "changed_by": "deploy-bot", "hidden_ref": "recommendationCacheFailure"}
 {"id": "38", "changed_at": "2026-12-30 14:31:38.423099+00:00", "service": "recommendation", "kind": "rollback", "description": "rolled back change 37: recommendation v2.4 deployed", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
+{"id": "55", "changed_at": "2026-12-30 15:41:39.642016+00:00", "service": "ad", "kind": "deploy", "description": "ad service v1.8 deployed", "changed_by": "deploy-bot", "hidden_ref": "adHighCpu"}
+{"id": "56", "changed_at": "2026-12-30 15:46:46.802765+00:00", "service": "ad", "kind": "rollback", "description": "rolled back change 55: ad service v1.8 deployed", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
+{"id": "58", "changed_at": "2026-12-30 16:04:54.621466+00:00", "service": "payment", "kind": "config", "description": "payment config updated", "changed_by": "deploy-bot", "hidden_ref": "paymentFailure"}
+{"id": "59", "changed_at": "2026-12-30 16:10:35.589605+00:00", "service": "payment", "kind": "rollback", "description": "rolled back change 58: payment config updated", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
