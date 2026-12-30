@@ -9,9 +9,10 @@ import re
 import subprocess
 from typing import Literal
 
-from tools.config import HIDDEN, PROJECT
+from tools.config import HIDDEN
 from tools.scrub import FLAG_TEXT, REDACTED, scrub
 from tools.service_health import resolve_service, shop_services
+from tools.shop_containers import DockerUnavailable, shop_containers
 
 log = logging.getLogger(__name__)
 
@@ -67,14 +68,7 @@ def _run(argv: list[str]) -> str:
 
 
 def _list_containers() -> list[str]:
-    out = _run(["docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}",
-                "--format", "{{.Names}}\t{{.Status}}"])
-    rows = []
-    for line in out.splitlines():
-        name, _, status = line.partition("\t")
-        if name and name not in HIDDEN:
-            rows.append(f"{name}: {status}")
-    return sorted(rows)
+    return [f"{name}: {status}" for name, status in shop_containers().items()]
 
 
 def _is_secret(name: str) -> bool:
@@ -179,7 +173,7 @@ def _run_checked(command: str, raw_name: str) -> dict:
 
     try:
         lines = _argv_lines(command, name)
-    except Unavailable as why:
+    except (Unavailable, DockerUnavailable) as why:
         return scrub({"command": command, "container": name or None, "result": str(why)})
 
     # Lines about the flag system are dropped, not shown as [redacted].

@@ -76,7 +76,7 @@ Metrics are judged against a **baseline**: a recording of the system's normal ra
 | Action (approval required) | Guard rails |
 |---|---|
 | `rollback_change(change_id)` | Only changes in the change log. Rolling back a deploy also replaces the containers. |
-| `restart_service(service)` | Known services only, with a 30-minute cooldown per service |
+| `restart_service(service)` | Only containers of the demo's Compose project (`OTEL_DEMO_PROJECT`), even after approval, with a 30-minute cooldown per service |
 | `scale_service(service, factor)` | Vertical (memory and CPU limits), factor at most 2×, with hard caps and the cooldown |
 | `clear_disk(service)` | Only files older than 10 minutes, and only in `/tmp` and `/var/tmp` |
 
@@ -187,6 +187,7 @@ Settings come from `.env` (see [.env.example](.env.example)).
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `OTEL_DEMO_PROJECT` | `opentelemetry-demo` | Docker Compose project of the demo. Containers outside it are never shown to the agent or acted on. |
 | `AGENT_MODEL` | `deepseek:deepseek-v4-pro` | `provider:model`. Providers: `deepseek`, `groq`, `ollama`. |
 | `AGENT_THINKING` | `off` | Reasoning mode, for DeepSeek and Ollama |
 | `AGENT_MAX_STEPS` | `30` | LLM steps per investigation |

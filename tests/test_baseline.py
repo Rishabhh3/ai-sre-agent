@@ -8,7 +8,9 @@ REAL_CAPTURE_SELF_TIME = bl.capture_self_time
 
 @pytest.fixture(autouse=True)
 def no_jaeger(monkeypatch):
-    """capture_baseline also reads Jaeger; keep these tests offline."""
+    """capture_baseline also reads Jaeger and docker; keep these tests offline."""
+    monkeypatch.setattr(bl, "shop_containers", lambda: dict.fromkeys(
+        ("cart", "email", "frontend", "recommendation"), "Up 5 hours"))
     monkeypatch.setattr(bl, "capture_self_time", lambda services, start_ns, end_ns: {})
 
 

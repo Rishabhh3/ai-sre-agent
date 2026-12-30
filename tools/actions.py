@@ -1,5 +1,7 @@
 """Action tools: they CHANGE the system. Only the graph's apply_fix node calls them,
-after a person approved. Their results never name the private part of a change.
+after a person approved. Approval does not widen their reach: a container outside the demo's
+Compose project is refused here, when the action runs. Their results never name the private
+part of a change.
 
     restart_service  restart one container
     rollback_change  undo a recorded change (for a fault change: turn its hidden switch off)
@@ -18,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from tools import changelog, flags
 from tools.config import HIDDEN
 from tools.service_health import resolve_service
+from tools.shop_containers import DockerUnavailable
 
 log = logging.getLogger(__name__)
 ACTOR = "ai-sre-agent"
@@ -51,7 +54,7 @@ def _docker(argv: list[str], timeout: int = DOCKER_TIMEOUT_S) -> subprocess.Comp
 
 
 def _target(service: str | None) -> tuple[str | None, dict | None]:
-    """The container to act on, or an error result (unknown, hidden, or cooling down)."""
+    """The container to act on, or an error result (outside the shop, hidden, or cooling down)."""
     name, error = resolve_service(service)
     if error:
         return None, error
@@ -93,6 +96,19 @@ def restart_service(service: str | None) -> dict:
     return {"service": name, "result": "restarted", "at": started, "recorded_as_change": change_id}
 
 
+def _replace_containers(service: str) -> tuple[bool, str]:
+    """Restart the service a deploy was rolled back for: (done, why not). The change log is
+    free text, so its service name is checked against the shop like any other."""
+    try:
+        name, error = resolve_service(service)
+    except DockerUnavailable as e:
+        return False, str(e)
+    if error:
+        return False, error["error"]
+    out = _docker(["restart", name], timeout=RESTART_TIMEOUT_S)
+    return out.returncode == 0, "" if out.returncode == 0 else out.stderr.strip()
+
+
 def rollback_change(change_id) -> dict:
     """Undo a recorded change. A deploy's rollback also replaces the service's containers."""
     try:
@@ -121,10 +137,9 @@ def rollback_change(change_id) -> dict:
     if row["kind"] == "deploy" and row["service"] not in HIDDEN:
         # Rolling back a deploy puts the previous version on fresh containers, so state the
         # bad version built up in memory goes with it.
-        out = _docker(["restart", row["service"]], timeout=RESTART_TIMEOUT_S)
-        done["containers_replaced"] = out.returncode == 0
-        if out.returncode != 0:
-            log.error("rollback of change %s: restart failed: %s", change_id, out.stderr.strip())
+        done["containers_replaced"], problem = _replace_containers(row["service"])
+        if problem:
+            log.error("rollback of change %s: restart failed: %s", change_id, problem)
     return done
 
 

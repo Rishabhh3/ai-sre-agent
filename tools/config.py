@@ -1,7 +1,26 @@
 """Settings shared by all tools."""
 import os
+from pathlib import Path
 
-PROJECT = os.getenv("OTEL_DEMO_PROJECT", "opentelemetry-demo")
+from dotenv import dotenv_values
+
+DEFAULT_PROJECT = "opentelemetry-demo"
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+
+def _project() -> str:
+    """The demo's Docker Compose project: environment, else .env, else the default.
+
+    .env is read here because `python -m tools.baseline` does not load it. A blank value
+    means the default, never "any project".
+    """
+    for value in (os.getenv("OTEL_DEMO_PROJECT"), dotenv_values(ENV_FILE).get("OTEL_DEMO_PROJECT")):
+        if value and value.strip():
+            return value.strip()
+    return DEFAULT_PROJECT
+
+
+PROJECT = _project()  # only this project's containers are visible (tools/shop_containers.py)
 HIDDEN = {"flagd", "flagd-ui"}  # anti-cheat: agent never sees the flag system
 # anti-cheat: the demo's flag names, so the last guard in tools/server.py can catch
 # any that slip past scrub(). Copied from opentelemetry-demo/src/flagd/demo.flagd.json;
