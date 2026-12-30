@@ -6,6 +6,7 @@ normal change (record_change refuses text that mentions flags).
 """
 import json
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -162,6 +163,9 @@ def flags_all_off() -> tuple[bool, str]:
 
 
 def caffeinate_running() -> tuple[bool, str]:
+    """On macOS, caffeinate must keep the laptop awake. It does not exist elsewhere."""
+    if sys.platform != "darwin":
+        return True, f"not needed on {sys.platform}"
     out = subprocess.run(["pgrep", "-x", "caffeinate"], capture_output=True, text=True, check=False)
     return out.returncode == 0, "running" if out.returncode == 0 else "not running"
 
