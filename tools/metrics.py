@@ -38,6 +38,7 @@ MIN_FAILED = 3        # ...and an ABOVE verdict needs at least 3 failed requests
 RATE_WINDOW_S = 300   # the [5m] in the span-metric queries
 ERROR_MIN_GAP = 0.5   # error rate must also be 0.5 points above baseline
 LATENCY_MIN_GAP_MS = 10.0  # latency must also be 10 ms above baseline (3 -> 9 ms hurts nobody)
+RECOVERED_S = 300     # normal for this long ends an abnormal stretch; shorter dips do not
 TREND_CHANGE = 0.2    # rising/falling: 2nd half of window differs from 1st by >20%...
 TREND_FLOOR = {       # ...and by at least this much (ignores jitter on tiny numbers)
     "latency_p95": 5.0, "error_rate": 0.5, "request_rate": 0.05, "cpu": 0.5, "memory": 2.0,
@@ -195,6 +196,28 @@ def _gaps(expected: list[int], have: set[int], step: int) -> list[str]:
     return out
 
 
+def _current_since(judged: list[tuple[int, str | None]], step: int) -> int | None:
+    """When the abnormality seen in the latest point began, or None if that point is not abnormal.
+
+    Walks back from the end until the metric had recovered for RECOVERED_S. Shorter dips are
+    part of the same problem (a service that keeps crashing looks normal between crashes).
+    The opposite direction is not this problem. Points not judged (low traffic) and missing
+    points say nothing either way."""
+    kind = judged[-1][1]
+    if kind not in ("ABOVE", "BELOW"):
+        return None
+    needed = max(2, math.ceil(RECOVERED_S / step))
+    since, recovered = judged[-1][0], 0
+    for t, k in reversed(judged):
+        if k == kind:
+            since, recovered = t, 0
+        elif k != "LOW_TRAFFIC":
+            recovered += 1
+            if recovered >= needed:
+                break
+    return since
+
+
 def _summarise(metric, points, expected, step, minutes, base, req_at, cpu_limit=None) -> dict:
     out: dict = {"unit": UNITS[metric]}
     values = [(t, v) for t, v in points if math.isfinite(v)]
@@ -233,6 +256,9 @@ def _summarise(metric, points, expected, step, minutes, base, req_at, cpu_limit=
         out["first_abnormal_at"] = (
             first + " (already abnormal at window start)" if abnormal[0] == expected[0] else first
         )
+        since = _current_since(judged, step)
+        if since is not None and since != abnormal[0]:
+            out["current_since"] = f"{_iso(since)} (earlier abnormal points were a separate episode)"
         out["abnormal_for"] = f"{min(len(abnormal) * step // 60, minutes)} of {minutes} min"
         out["abnormal_points"] = len(abnormal)
     if gaps:
@@ -310,7 +336,11 @@ def _overview_line(service: str, metric: str, out: dict, now_bad: bool) -> str:
         text += out["verdict"]
         if out.get("trend") not in (None, "flat"):
             text += f", {out['trend']}"
-        return text + f"; abnormal for {out.get('abnormal_for')}, first at {since}"
+        text += f"; abnormal for {out.get('abnormal_for')}, first at {since}"
+        if "current_since" in out:
+            current = out["current_since"].split(" ", 1)[0].split("T", 1)[1]
+            text += f" (a separate episode); the current one began {current}"
+        return text
     return text + f"normal now; was abnormal for {out.get('abnormal_for')}, first at {since}"
 
 

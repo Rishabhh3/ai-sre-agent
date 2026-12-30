@@ -88,7 +88,8 @@ def query_metrics(
     Leave it out to get all five.
     Each metric gives now / min / max, trend, normal range, a verdict
     (normal, ABOVE NORMAL or BELOW NORMAL with a ratio), when it first went
-    abnormal (UTC) and any data gaps. Latency and errors are not judged for
+    abnormal (UTC) and any data gaps. If an earlier, separate episode
+    came first, current_since says when the one seen now began. Latency and errors are not judged for
     services under 0.1 req/s: too few requests to mean anything."""
     return _out(_query_metrics(service, metric, 30 if minutes is None else minutes))
 

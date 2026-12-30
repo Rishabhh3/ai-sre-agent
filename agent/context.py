@@ -27,7 +27,7 @@ from agent.state import Hypothesis, ToolCallRecord
 
 DIGEST_CHARS = 500
 # keys whose values are always worth keeping
-KEEP_KEYS = {"summary", "error", "reasons", "first_abnormal_at", "abnormal_for", "note",
+KEEP_KEYS = {"summary", "error", "reasons", "first_abnormal_at", "current_since", "abnormal_for", "note",
              "started_at", "origin", "error_origin", "last_error_at", "first_error_at",
              "example_error", "error_rate_in_recent_sample"}
 # values worth keeping wherever they appear
