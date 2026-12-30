@@ -45,3 +45,5 @@
 {"id": "394", "changed_at": "2026-12-21 17:11:10.199248+00:00", "service": "product-catalog", "kind": "deploy", "description": "product-catalog v3.2 deployed", "changed_by": "deploy-bot", "hidden_ref": "productCatalogFailure"}
 {"id": "37", "changed_at": "2026-12-30 14:25:53.466137+00:00", "service": "recommendation", "kind": "deploy", "description": "recommendation v2.4 deployed", "changed_by": "deploy-bot", "hidden_ref": "recommendationCacheFailure"}
 {"id": "38", "changed_at": "2026-12-30 14:31:38.423099+00:00", "service": "recommendation", "kind": "rollback", "description": "rolled back change 37: recommendation v2.4 deployed", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
+{"id": "120", "changed_at": "2026-12-30 16:13:16.727641+00:00", "service": "recommendation", "kind": "config", "description": "recommendation config updated", "changed_by": "deploy-bot", "hidden_ref": "None"}
+{"id": "121", "changed_at": "2026-12-30 17:08:16.727641+00:00", "service": "quote", "kind": "deploy", "description": "quote v1.6 deployed", "changed_by": "deploy-bot", "hidden_ref": "None"}
