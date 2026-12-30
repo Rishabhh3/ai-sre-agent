@@ -178,7 +178,7 @@ The replay benchmark needs only an API key; the snapshots are in `datasets/incid
 uv run python -m llm_eval.run --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E
 uv run python -m llm_eval.judge --eval-id E        # LLM-as-judge diagnosis scores
 uv run python -m llm_eval.summarize --eval-id E    # pass@1 with CI, pass^k, wrong fix, grounding, cost
-uv run python -m llm_eval.record                   # (re)record incidents from the live demo
+uv run python -m llm_eval.record                   # record missing incidents from the live demo
 ```
 
 ## Configuration

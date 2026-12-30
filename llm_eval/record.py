@@ -1,7 +1,11 @@
 """Record incident snapshots from the live shop, one case at a time.
 
     uv run python -m llm_eval.record                 # every case without a snapshot yet
-    uv run python -m llm_eval.record c05-ad-high-cpu  # just these (re-records them)
+    uv run python -m llm_eval.record c05-ad-high-cpu --dataset datasets/new-tools
+
+--dataset is the folder to save to (default: datasets/incidents). A snapshot already there
+is never overwritten, because published results depend on it: to record a case again, use
+another folder.
 
 Per case: wait for a clean shop (preflight), log the case's changes, inject its fault,
 wait until the symptom has lasted SETTLE_S (an alert's "for:"), capture the snapshot,
@@ -26,7 +30,7 @@ from dotenv import load_dotenv
 from agent.run import SERVERS
 from agent.tools import Toolbox
 from llm_eval.cases import BY_ID, CASES, Case
-from llm_eval.snapshot import DATASET, capture, save
+from llm_eval.snapshot import DATASET, capture, save, snapshot_path
 from scenarios.helpers import (
     MONITORING,
     last_change_id,
@@ -152,8 +156,8 @@ async def capture_checked(case: Case, log=print) -> dict:
     return snapshot
 
 
-async def record_case(case: Case, log=print) -> dict:
-    row: dict = {"case": case.id, "started": utc_now()}
+async def record_case(case: Case, dataset: Path = DATASET, log=print) -> dict:
+    row: dict = {"case": case.id, "dataset": str(dataset), "started": utc_now()}
     row["preflight"] = wait_for_clean_shop(log)
     changes_after = last_change_id()
     try:
@@ -179,7 +183,7 @@ async def record_case(case: Case, log=print) -> dict:
                               "abnormal_before": snapshot.pop("abnormal_before"),
                               "abnormal_after": snapshot.pop("abnormal_after"),
                               "capture_attempts": snapshot.pop("attempts")}}
-        path = save(snapshot, DATASET / f"{case.id}.json.gz")
+        path = save(snapshot, snapshot_path(dataset, case.id))
         row |= {"result": "recorded", "snapshot": str(path), "calls": len(snapshot["calls"]),
                 "capture_errors": len(snapshot["capture_errors"]),
                 "captured_at": snapshot["captured_at"], "finished_at": snapshot["finished_at"]}
@@ -189,22 +193,39 @@ async def record_case(case: Case, log=print) -> dict:
         row["ended"] = utc_now()
 
 
+def to_record(case_ids: list[str], dataset: Path) -> list[Case]:
+    """The cases to record into `dataset`. Named cases already there are refused here,
+    before anything touches the shop."""
+    if not case_ids:
+        return [c for c in CASES if not snapshot_path(dataset, c.id).exists()]
+    if unknown := [c for c in case_ids if c not in BY_ID]:
+        raise ValueError(f"unknown case: {', '.join(unknown)}")
+    if there := [c for c in case_ids if snapshot_path(dataset, c).exists()]:
+        raise ValueError(f"already recorded in {dataset}: {', '.join(there)}. Snapshots are "
+                         "never overwritten; choose another folder with --dataset")
+    return [BY_ID[c] for c in dict.fromkeys(case_ids)]
+
+
 def main() -> None:
     load_dotenv(".env")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cases", nargs="*", help="case ids (default: every case not recorded yet)")
+    p.add_argument("--dataset", type=Path, default=DATASET,
+                   help="folder to save snapshots to (default: %(default)s)")
     args = p.parse_args()
-    todo = [BY_ID[c] for c in args.cases] if args.cases else [
-        c for c in CASES if not (DATASET / f"{c.id}.json.gz").exists()]
-    print(f"recording {len(todo)} cases: {', '.join(c.id for c in todo)}")
+    try:
+        todo = to_record(args.cases, args.dataset)
+    except ValueError as e:
+        p.error(str(e))
+    print(f"recording {len(todo)} cases to {args.dataset}: {', '.join(c.id for c in todo)}")
     print(f"(the monitoring stack, {', '.join(MONITORING)}, is not counted in 'healthy')")
     LOG.parent.mkdir(parents=True, exist_ok=True)
     for case in todo:
         print(f"\n===== {case.id} ({utc_now()}) =====")
         try:
-            row = asyncio.run(record_case(case))
+            row = asyncio.run(record_case(case, args.dataset))
         except Exception as e:  # noqa: BLE001 - one broken case must not stop the night
-            row = {"case": case.id, "result": f"error: {e}", "ended": utc_now()}
+            row = {"case": case.id, "dataset": str(args.dataset), "result": f"error: {e}", "ended": utc_now()}
         with LOG.open("a") as f:
             f.write(json.dumps(row, default=str) + "\n")
         print(json.dumps({k: row.get(k) for k in ("case", "result", "symptom", "calls")}, default=str))

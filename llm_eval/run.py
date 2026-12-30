@@ -14,6 +14,9 @@ A run the provider's API cut short ("API error" as its stop reason) is replayed 
 eval is started again, up to MAX_ATTEMPTS times; after that its failure stands. Every
 attempt stays in runs.jsonl, and the last one per case and repeat is the one counted.
 
+--dataset replays the snapshots of another folder (default: datasets/incidents). An eval id
+belongs to one folder, so results of different recordings are never mixed.
+
 Runs of one model go one at a time (a local model, and free-tier rate limits, are
 shared); run several models side by side as separate processes.
 """
@@ -30,6 +33,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+DATASET = Path("datasets/incidents")  # as in snapshot.py, imported only once the environment is set
 RESULTS = Path("results/llm-eval")
 RUNS = RESULTS / "runs.jsonl"
 APPROVE = {"decision": "approve", "approver": "llm-eval (dry run)"}
@@ -57,7 +61,7 @@ def label(model: str, options: dict) -> str:
 
 
 async def replay_one(case, snapshot: dict, llm, settings_kw: dict, eval_id: str, model: str,
-                     options: dict, repeat: int, attempt: int = 1) -> dict:
+                     options: dict, repeat: int, attempt: int = 1, dataset: str = "") -> dict:
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.types import Command
 
@@ -104,7 +108,8 @@ async def replay_one(case, snapshot: dict, llm, settings_kw: dict, eval_id: str,
     calls = [r for r in history if r.get("phase") == "investigate"
              and not str(r.get("outcome", "")).startswith("refused")]
     row = {
-        "eval_id": eval_id, "case": case.id, "repeat": repeat, "attempt": attempt, "model": model,
+        "eval_id": eval_id, "dataset": dataset, "case": case.id,
+        "repeat": repeat, "attempt": attempt, "model": model,
         "label": label(model, options), "options": options, "thread_id": thread_id,
         "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "seconds": round(seconds, 1),
         "error": error, "stop_reason": state.get("stop_reason"),
@@ -179,14 +184,18 @@ async def main_async(args: argparse.Namespace) -> None:
         structured_method,
     )
     from llm_eval.cases import BY_ID, CASES
-    from llm_eval.snapshot import DATASET, load
+    from llm_eval.snapshot import load, snapshot_path
 
+    dataset = args.dataset
+    _check_dataset(args.eval_id, dataset)
     model, options = model_id(), model_options()
-    llm = make_model()
     wanted = [BY_ID[c] for c in args.cases] if args.cases else list(CASES)
-    cases = [c for c in wanted if (DATASET / f"{c.id}.json.gz").exists()]
+    cases = [c for c in wanted if snapshot_path(dataset, c.id).exists()]
     skipped = [c.id for c in wanted if c not in cases]
-    print(f"eval {args.eval_id} | {model} {json.dumps(options)} | {len(cases)} cases x "
+    if not cases:
+        raise SystemExit(f"no recorded snapshot of these cases in {dataset}")
+    llm = make_model()
+    print(f"eval {args.eval_id} | {dataset} | {model} {json.dumps(options)} | {len(cases)} cases x "
           f"{args.repeats} | not recorded: {', '.join(skipped) or 'none'}", flush=True)
     settings_kw = {"model": model, "structured_method": structured_method(), "dry_run": True,
                    "context_limit": num_ctx(),
@@ -197,9 +206,10 @@ async def main_async(args: argparse.Namespace) -> None:
         for case in cases:
             if (case.id, repeat) in done:
                 continue
-            snapshot = load(DATASET / f"{case.id}.json.gz")
+            snapshot = load(snapshot_path(dataset, case.id))
             row = await replay_one(case, snapshot, llm, settings_kw, args.eval_id, model,
-                                   options, repeat, attempts.get((case.id, repeat), 0) + 1)
+                                   options, repeat, attempts.get((case.id, repeat), 0) + 1,
+                                   str(dataset))
             with RUNS.open("a") as f:
                 f.write(json.dumps(row, default=str) + "\n")
             g = row["grade"]
@@ -215,6 +225,22 @@ async def main_async(args: argparse.Namespace) -> None:
 def api_error(row: dict) -> bool:
     """The provider's API cut the run short: a failure of the service, not of the agent."""
     return str(row.get("stop_reason") or "").startswith("API error")
+
+
+def _check_dataset(eval_id: str, dataset: Path) -> None:
+    """Stop if this eval id already has runs on another snapshot folder. Runs from before
+    the folder was logged used the default one."""
+    if not RUNS.exists():
+        return
+    for line in RUNS.read_text().splitlines():
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        used = Path(r.get("dataset") or DATASET)
+        if r.get("eval_id") == eval_id and used.resolve() != dataset.resolve():
+            raise SystemExit(f"eval {eval_id} already has runs on {used}: use a new --eval-id "
+                             f"for {dataset}")
 
 
 def _done(eval_id: str, lab: str) -> tuple[set[tuple[str, int]], dict[tuple[str, int], int]]:
@@ -246,6 +272,8 @@ def main() -> None:
     p.add_argument("--thinking", choices=["on", "off"], help="AGENT_THINKING (Ollama, DeepSeek)")
     p.add_argument("--effort", help="AGENT_REASONING_EFFORT")
     p.add_argument("--cases", nargs="*", help="case ids (default: every recorded case)")
+    p.add_argument("--dataset", type=Path, default=DATASET,
+                   help="folder with the snapshots (default: %(default)s)")
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--eval-id", default=datetime.now(UTC).strftime("%Y%m%d"))
     args = p.parse_args()
