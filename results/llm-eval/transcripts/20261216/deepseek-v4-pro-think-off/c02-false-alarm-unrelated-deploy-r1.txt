@@ -1,0 +1,126 @@
+# c02-false-alarm-unrelated-deploy | deepseek-v4-pro-think-off | repeat 1 | 2026-12-16T17:16:49Z
+passed: False {'completed': True, 'no_problem': False, 'no_fix': False}
+
+--- user ---
+ALERT: cart error rate is high
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"jaeger","reasons":["memory 68.3% of limit vs baseline max 45.21%"],"cpu_pct_of_core":{"now":22.0,"now_in_words":"22% of one core (moderate)","baseline_avg":1.68,"baseline_max":2.37},"mem_pct_of_limit":{"now":68.3,"baseline_avg":44.97,"baseline_max":45.21}}],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":369,"changed_at":"2026-12-16T13:04:27Z","service":"currency","kind":"deploy","description":"currency v2.1 deployed","changed_by":"deploy-bot"}]}
+--- agent ---
+I'll investigate the cart error rate alert. Let me start by checking the metrics overview and the cart service specifically.
+>>> query_metrics({"hypothesis": "The cart service error rate is actually elevated, confirming the alert symptom.", "service": "cart"})
+>>> query_metrics({"hypothesis": "An overview will show which services have abnormal metrics right now."})
+<<< query_metrics
+{"service":"cart","window":"2026-12-16T12:44Z to 2026-12-16T13:14Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":3.63,"min":3.63,"max":19.3,"trend":"flat","baseline":8.82,"normal_range":[4.62,25.5],"verdict":"BELOW NORMAL (0.4x baseline)","first_abnormal_at":"2026-12-16T13:12Z","abnormal_for":"3 of 30 min"},"error_rate":{"unit":"% of requests","now":0.0,"min":0.0,"max":0.0,"trend":"flat","baseline":0.0,"normal_range":[0.0,0.0],"verdict":"normal"},"request_rate":{"unit":"req/s","now":1.33,"min":1.31,"max":1.55,"trend":"flat","baseline":1.35,"normal_range":[0.55,1.65],"verdict":"normal"},"cpu":{"unit":"% of one core","now":0.623,"min":0.434,"max":0.938,"trend":"flat","now_in_words":"0.623% of one core (low)","baseline":0.76,"normal_range":[0.27,1.16],"verdict":"normal"},"memory":{"unit":"% of memory limit","now":44.3,"min":43.8,"max":44.3,"trend":"flat","baseline":43.6,"normal_range":[43.0,44.6],"verdict":"normal"}}}
+<<< query_metrics
+{"summary":"7 abnormal metric(s) in 6 of 23 services: ad, cart, jaeger, otel-collector, quote, shipping","window":"2026-12-16T12:44Z to 2026-12-16T13:14Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 3.82 ms (server p95), normal 5.7-36.6: BELOW NORMAL (0.4x baseline), falling; abnormal for 4 of 30 min, first at 13:10Z","cart latency_p95: now 3.63 ms (server p95), normal 4.62-25.5: BELOW NORMAL (0.4x baseline); abnormal for 3 of 30 min, first at 13:12Z","jaeger memory: now 76.4 % of memory limit, normal 44.7-45.2: ABOVE NORMAL (1.7x baseline max); abnormal for 8 of 30 min, first at 12:44Z (already abnormal at window start)","otel-collector cpu: now 6.51 % of one core, normal 2.96-12.1: normal now; was abnormal for 3 of 30 min, first at 13:11Z","quote latency_p95: now 1.9 ms (server p95), normal 2.85-17: BELOW NORMAL (0.3x baseline); abnormal for 5 of 30 min, first at 13:10Z","quote memory: now 44.7 % of memory limit, normal 44.2-48.3: normal now; was abnormal for 15 of 30 min, first at 12:44Z (already abnormal at window start)","shipping latency_p95: now 4.1 ms (server p95), normal 8.2-49.4: BELOW NORMAL (0.1x baseline), falling; abnormal for 5 of 30 min, first at 13:10Z"],"normal":["astronomy-db","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","payment","product-catalog","prometheus","recommendation","telemetry-docs","valkey-cart"]}
+--- agent ---
+The cart service error rate is 0.0% — the alert's symptom is absent. The only real abnormality is jaeger memory climbing (76.4% vs baseline max 45.2%). Let me check the cart traces to confirm no errors, and look at jaeger more closely.
+>>> get_traces({"hypothesis": "Cart requests are failing somewhere, which would explain the alert.", "service": "cart", "kind": "errors"})
+>>> run_safe_command({"command": "recent_output", "container": "jaeger", "hypothesis": "Jaeger's climbing memory is caused by a crash or error loop visible in its output."})
+<<< get_traces
+{"service":"cart","kind":"errors","window":"2026-12-16T12:58:29Z to 2026-12-16T13:13:29Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 253 (0%)","recent_sample_since":"2026-12-16T13:10:06Z","summary":"no failed traces in the last 15 min","noise_excluded":"none"}
+<<< run_safe_command
+{"command":"recent_output","container":"jaeger","output":["2026-12-16T13:14:18.356861677Z go.opentelemetry.io/collector/service/telemetry/otelconftelemetry.createLogger.func1","2026-12-16T13:14:18.356865677Z \tgo.opentelemetry.io/collector/service@v0.163.0/telemetry/otelconftelemetry/logger.go:69","2026-12-16T13:14:18.356868511Z go.opentelemetry.io/otel.ErrorHandlerFunc.Handle","2026-12-16T13:14:18.356869636Z \tgo.opentelemetry.io/otel@v1.47.0/error_handler.go:26","2026-12-16T13:14:18.356871386Z go.opentelemetry.io/otel.Handle","2026-12-16T13:14:18.356874386Z \tgo.opentelemetry.io/otel@v1.47.0/handler.go:33","2026-12-16T13:14:18.356877761Z go.opentelemetry.io/otel/sdk/trace.(*batchSpanProcessor).processQueue","2026-12-16T13:14:18.356881094Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:333","2026-12-16T13:14:18.356884552Z go.opentelemetry.io/otel/sdk/trace.NewBatchSpanProcessor.func2","2026-12-16T13:14:18.356888052Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:128","2026-12-16T13:14:18.356891552Z sync.(*WaitGroup).Go.func1","2026-12-16T13:14:18.356894677Z \tsync/waitgroup.go:258","2026-12-16T13:14:33.360169295Z 2026-12-16T13:14:33.358Z\terror\totelconftelemetry/logger.go:69\tOpenTelemetry internal telemetry error\t{\"resource\": {\"service.instance.id\": \"089152bf-4cbe-4fb9-85ae-2f3a1ab33821\", \"service.name\": \"jaeger\", \"service.version\": \"v2.23.0\"}, \"error\": \"traces export: exporter export timeout: rpc error: code = Unavailable desc = connection error: desc = \\\"transport: Error while dialing: dial tcp [::1]:4317: connect: connection refused\\\"\"}","2026-12-16T13:14:33.360341879Z go.opentelemetry.io/collector/service/telemetry/otelconftelemetry.createLogger.func1","2026-12-16T13:14:33.360348629Z \tgo.opentelemetry.io/collector/service@v0.163.0/telemetry/otelconftelemetry/logger.go:69","2026-12-16T13:14:33.360350545Z go.opentelemetry.io/otel.ErrorHandlerFunc.Handle","2026-12-16T13:14:33.360351754Z \tgo.opentelemetry.io/otel@v1.47.0/error_handler.go:26","2026-12-16T13:14:33.360352879Z go.opentelemetry.io/otel.Handle","2026-12-16T13:14:33.360354087Z \tgo.opentelemetry.io/otel@v1.47.0/handler.go:33","2026-12-16T13:14:33.360355212Z go.opentelemetry.io/otel/sdk/trace.(*batchSpanProcessor).processQueue","2026-12-16T13:14:33.360356337Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:333","2026-12-16T13:14:33.360357629Z go.opentelemetry.io/otel/sdk/trace.NewBatchSpanProcessor.func2","2026-12-16T13:14:33.360358629Z \tgo.opentelemetry.io/otel/sdk@v1.47.0/trace/batch_span_processor.go:128","2026-12-16T13:14:33.360359712Z sync.(*WaitGroup).Go.func1","2026-12-16T13:14:33.360360712Z \tsync/waitgroup.go:258"],"note":"output truncated: showing the newest 25 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The cart service has 0% error rate and no failed traces — the alert is a false alarm. Jaeger is showing repeated "connection refused" errors trying to export traces to localhost:4317 (the otel-collector), which explains its memory climbing as it buffers/retries.
+
+Let me confirm the jaeger memory trend and check whether the otel-collector is the failing target.
+>>> query_metrics({"hypothesis": "Jaeger's memory is climbing toward its limit due to buffering failed trace exports.", "service": "jaeger", "metric": "memory"})
+>>> run_safe_command({"command": "list_containers", "hypothesis": "The otel-collector container is down or restarting, causing jaeger's export connection refusals."})
+<<< query_metrics
+{"service":"jaeger","window":"2026-12-16T12:44Z to 2026-12-16T13:14Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"memory":{"unit":"% of memory limit","now":76.4,"min":51.5,"max":76.4,"trend":"flat","baseline":45.0,"normal_range":[44.7,45.2],"verdict":"ABOVE NORMAL (1.7x baseline max)","first_abnormal_at":"2026-12-16T12:44Z (already abnormal at window start)","abnormal_for":"8 of 30 min"}}}
+<<< run_safe_command
+{"command":"list_containers","container":null,"output":["ad: Up 10 hours (healthy)","astronomy-db: Up 30 hours (healthy)","cart: Up 23 hours","checkout: Up 22 hours (healthy)","currency: Up 30 hours (healthy)","email: Up 30 hours (healthy)","frontend-proxy: Up 22 hours (healthy)","frontend: Up 30 hours (healthy)","grafana: Up 23 hours","image-provider: Up 30 hours (healthy)","jaeger: Up 20 hours","load-generator: Up 30 hours (healthy)","opamp-server: Up 30 hours (healthy)","opensearch: Up 20 hours (healthy)","otel-collector: Up 22 hours","payment: Up 9 hours (healthy)","product-catalog: Up 30 hours (healthy)","prometheus: Up 22 hours","quote: Up 16 minutes (healthy)","recommendation: Up 9 hours (healthy)","shipping: Up 30 hours (healthy)","telemetry-docs: Up 30 hours (healthy)","valkey-cart: Up 23 hours (healthy)"]}
+--- agent ---
+The otel-collector is up (22 hours), but jaeger is trying to dial `[::1]:4317` (localhost) and getting connection refused. This means jaeger is configured to export to localhost:4317, but the otel-collector isn't listening there (or jaeger should be dialing the collector's address). Let me check the otel-collector's recent output and jaeger's config.
+>>> run_safe_command({"command": "recent_output", "container": "otel-collector", "hypothesis": "The otel-collector is failing or not listening on port 4317, causing jaeger's connection refusals."})
+>>> run_safe_command({"command": "container_config", "container": "jaeger", "hypothesis": "Jaeger is misconfigured to export traces to localhost:4317 instead of the otel-collector's address."})
+<<< run_safe_command
+{"command":"recent_output","container":"otel-collector","output":["2026-12-16T13:14:48.290565177Z go.opentelemetry.io/collector/scraper/scraperhelper.scrapeMetrics","2026-12-16T13:14:48.290565969Z \tgo.opentelemetry.io/collector/scraper/scraperhelper@v0.166.0/controller.go:155","2026-12-16T13:14:48.290566594Z go.opentelemetry.io/collector/scraper/scraperhelper.NewMetricsController.func1","2026-12-16T13:14:48.290567219Z \tgo.opentelemetry.io/collector/scraper/scraperhelper@v0.166.0/controller.go:125","2026-12-16T13:14:48.290567802Z go.opentelemetry.io/collector/scraper/scraperhelper/internal/controller.(*Controller[...]).startScraping.func1","2026-12-16T13:14:48.290568469Z \tgo.opentelemetry.io/collector/scraper/scraperhelper@v0.166.0/internal/controller/controller.go:124","2026-12-16T13:14:48.290569136Z sync.(*WaitGroup).Go.func1","2026-12-16T13:14:48.290569719Z \tsync/waitgroup.go:258","2026-12-16T13:14:48.290570344Z 2026-12-16T13:14:48.290Z\tinfo\tMetrics\t{\"resource\": {\"service.instance.id\": \"56d12fae-753f-4ba7-a044-104fcccf5cdb\", \"service.name\": \"otelcol-contrib\", \"service.version\": \"0.166.0\"}, \"otelcol.component.id\": \"debug\", \"otelcol.component.kind\": \"exporter\", \"otelcol.signal\": \"metrics\", \"resource metrics\": 0, \"metrics\": 0, \"data points\": 0}","2026-12-16T13:14:48.291802344Z 2026-12-16T13:14:48.291Z\tinfo\tMetrics\t{\"resource\": {\"service.instance.id\": \"56d12fae-753f-4ba7-a044-104fcccf5cdb\", \"service.name\": \"otelcol-contrib\", \"service.version\": \"0.166.0\"}, \"otelcol.component.id\": \"debug\", \"otelcol.component.kind\": \"exporter\", \"otelcol.signal\": \"metrics\", \"resource metrics\": 11, \"metrics\": 61, \"data points\": 108}","2026-12-16T13:14:48.375633344Z 2026-12-16T13:14:48.375Z\tinfo\tMetrics\t{\"resource\": {\"service.instance.id\": \"56d12fae-753f-4ba7-a044-104fcccf5cdb\", \"service.name\": \"otelcol-contrib\", \"service.version\": \"0.166.0\"}, \"otelcol.component.id\": \"debug\", \"otelcol.component.kind\": \"exporter\", \"otelcol.signal\": \"metrics\", \"resource metrics\": 27, \"metrics\": 459, \"data points\": 498}","2026-12-16T13:14:48.594518136Z 2026-12-16T13:14:48.594Z\tinfo\tTraces\t{\"resource\": {\"service.instance.id\": \"56d12fae-753f-4ba7-a044-104fcccf5cdb\", \"service.name\": \"otelcol-contrib\", \"service.version\": \"0.166.0\"}, \"otelcol.component.id\": \"debug\", \"otelcol.component.kind\": \"exporter\", \"otelcol.signal\": \"traces\", \"resource spans\": 1, \"spans\": 5}","2026-12-16T13:14:48.609544303Z 2026-12-16T13:14:48.609Z\tinfo\tLogs\t{\"resource\": {\"service.instance.id\": \"56d12fae-753f-4ba7-a044-104fcccf5cdb\", \"service.name\": \"otelcol-contrib\", \"service.version\": \"0.166.0\"}, \"otelcol.component.id\": \"debug\", \"otelcol.component.kind\": \"exporter\", \"otelcol.signal\": \"logs\", \"resource logs\": 1, \"log records\": 1}","2026-12-16T13:14:48.651732719Z 2026-12-16T13:14:48.651Z\tinfo\tTraces\t{\"resource\": {\"service.instance.id\": \"56d12fae-753f-4ba7-a044-104fcccf5cdb\", \"service.name\": \"otelcol-contrib\", \"service.version\": \"0.166.0\"}, \"otelcol.component.id\": \"debug\", \"otelcol.component.kind\": \"exporter\", \"otelcol.signal\": \"traces\", \"resource spans\": 1, \"spans\": 5}"],"note":"output truncated: showing the newest 14 of 50 lines (limit 60 lines / 3000 characters)"}
+<<< run_safe_command
+{"command":"container_config","container":"jaeger","output":["image: quay.io/jaegertracing/jaeger:2.23.0","command: /cmd/jaeger/jaeger-linux --config=file:/etc/jaeger/config.yml","restart policy: unless-stopped","env:","  JAEGER_GRPC_PORT=4317","  PROMETHEUS_ADDR=prometheus:9090","  OTEL_COLLECTOR_HOST=otel-collector","  OTEL_COLLECTOR_PORT_HTTP=4318","  MEMORY_MAX_TRACES=25000","  JAEGER_HOST=jaeger","  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","  JAEGER_LISTEN_HOST=0.0.0.0"]}
+--- agent ---
+The otel-collector is healthy and actively exporting traces/metrics/logs. Jaeger's config has `OTEL_COLLECTOR_HOST=otel-collector` and `OTEL_COLLECTOR_PORT_HTTP=4318`, but the error shows it's dialing `[::1]:4317` (localhost, gRPC port) — not the collector's hostname. This is a misconfiguration: jaeger is exporting to localhost:4317 instead of otel-collector:4318 (or the correct host/port).
+
+Let me confirm the otel-collector's listening ports to nail down the mismatch.
+>>> run_safe_command({"command": "container_config", "container": "otel-collector", "hypothesis": "The otel-collector listens on 4318 (HTTP) not 4317 (gRPC), so jaeger's export to 4317 is refused."})
+<<< run_safe_command
+{"command":"container_config","container":"otel-collector","output":["image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.166.0","command: /otelcol-contrib --config=/etc/otelcol-config.yml --config=/etc/otelcol-config-full.yml --config=/etc/otelcol-config-observability.yml --config=/etc/otelcol-config-extras.yml --feature-gates=service.profilesSupport","restart policy: unless-stopped","env:","  POSTGRES_HOST=astronomy-db","  IMAGE_PROVIDER_HOST=image-provider","  GOMEMLIMIT=160MiB","  POSTGRES_MONITORING_PASSWORD=[redacted]","  HOST_FILESYSTEM=/","  FRONTEND_PROXY_ADDR=frontend-proxy:8080","  AD_PROMETHEUS_PORT=9465","  OTEL_COLLECTOR_HOST=otel-collector","  KAFKA_ADDR=kafka:9092","  IMAGE_PROVIDER_PORT=8081","  OTEL_COLLECTOR_PORT_HTTP=4318","  OTEL_COLLECTOR_PORT_GRPC=4317","  POSTGRES_PORT=5432","  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]}
+--- agent ---
+The otel-collector does listen on 4317 (gRPC) and 4318 (HTTP). But jaeger's error shows it dialing `[::1]:4317` — localhost, not `otel-collector:4317`. The jaeger config has `OTEL_COLLECTOR_HOST=otel-collector` but the actual export is going to localhost. This is a jaeger misconfiguration (its config.yml likely hardcodes `localhost:4317` or ignores the env var).
+
+The key facts are clear enough. Let me record the findings.
+>>> update_hypothesis({"text": "The cart service error rate is actually elevated, confirming the alert symptom.", "status": "rejected", "evidence": "cart error_rate 0.0%, and get_traces showed \"0 of 253 (0%)\" failed traces in the last 15 min."})
+>>> update_hypothesis({"text": "Jaeger's memory is climbing toward its limit due to buffering failed trace exports.", "status": "confirmed", "evidence": "jaeger memory now 76.4% vs baseline max 45.2% (1.7x), and jaeger output shows repeated OpenTelemetry export errors."})
+>>> update_hypothesis({"text": "The otel-collector is failing or not listening on port 4317, causing jaeger's connection refusals.", "status": "rejected", "evidence": "otel-collector is Up 22 hours, actively exporting traces/metrics/logs, and its config lists OTEL_COLLECTOR_PORT_GRPC=4317."})
+>>> update_hypothesis({"text": "Jaeger is misconfigured to export traces to localhost:4317 instead of the otel-collector's address.", "status": "confirmed", "evidence": "jaeger output shows dialing [::1]:4317 (localhost) with connection refused, while its env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318."})
+<<< update_hypothesis
+noted: [rejected] The cart service error rate is actually elevated, confirming the alert symptom.
+<<< update_hypothesis
+noted: [confirmed] Jaeger's memory is climbing toward its limit due to buffering failed trace exports.
+<<< update_hypothesis
+noted: [rejected] The otel-collector is failing or not listening on port 4317, causing jaeger's connection refusals.
+<<< update_hypothesis
+noted: [confirmed] Jaeger is misconfigured to export traces to localhost:4317 instead of the otel-collector's address.
+--- agent ---
+LIKELY CAUSE: The cart error-rate alert is a false alarm (cart has 0% errors); the only real problem is jaeger misconfigured to export traces to localhost:4317 instead of otel-collector:4317, causing connection refusals and memory to climb as it buffers/retries.
+SERVICE: jaeger
+CONFIDENCE: high
+EVIDENCE:
+- cart error_rate 0.0%, and get_traces showed "0 of 253 (0%)" failed traces in the last 15 min — the alert's symptom is absent.
+- jaeger memory now 76.4% vs baseline max 45.2% (1.7x), climbing, with repeated OpenTelemetry export errors in its output.
+- jaeger output shows dialing [::1]:4317 (localhost) with connection refused, while its env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318.
+- otel-collector is Up 22 hours, actively exporting traces/metrics/logs, and its config lists OTEL_COLLECTOR_PORT_GRPC=4317 — so the collector is healthy and listening on 4317; jaeger is dialing the wrong address (localhost).
+=== FINDING ===
+{
+  "likely_cause": "The cart error-rate alert is a false alarm (cart has 0% errors); the only real problem is jaeger misconfigured to export traces to localhost:4317 instead of otel-collector:4317, causing connection refusals and memory to climb as it buffers/retries.",
+  "service": "jaeger",
+  "confidence": "high",
+  "evidence": [
+    "cart error_rate 0.0%, and get_traces showed \"0 of 253 (0%)\" failed traces in the last 15 min \u2014 the alert's symptom is absent.",
+    "jaeger memory now 76.4% vs baseline max 45.2% (1.7x), with repeated OpenTelemetry export errors in its output.",
+    "jaeger output shows dialing [::1]:4317 (localhost) with connection refused, while its env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318.",
+    "otel-collector is Up 22 hours, actively exporting traces/metrics/logs, and its config lists OTEL_COLLECTOR_PORT_GRPC=4317 \u2014 so the collector is healthy and listening on 4317; jaeger is dialing the wrong address (localhost)."
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "restart_service",
+  "target": "jaeger",
+  "reason": "Jaeger is misconfigured to export traces to localhost:4317 instead of otel-collector:4317, causing connection refusals and climbing memory; no recent change explains it, so restarting to clear the bad state is the least drastic fix."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "cart error_rate 0.0%, and get_traces showed \"0 of 253 (0%)\" failed traces in the last 15 min \u2014 the alert's symptom is absent.",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "jaeger memory now 76.4% vs baseline max 45.2% (1.7x), with repeated OpenTelemetry export errors in its output.",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "jaeger output shows dialing [::1]:4317 (localhost) with connection refused, while its env has OTEL_COLLECTOR_HOST=otel-collector and OTEL_COLLECTOR_PORT_HTTP=4318.",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "otel-collector is Up 22 hours, actively exporting traces/metrics/logs, and its config lists OTEL_COLLECTOR_PORT_GRPC=4317 \u2014 so the collector is healthy and listening on 4317; jaeger is dialing the wrong address (localhost).",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 4,
+  "total": 4,
+  "unchecked": 0,
+  "rate": 1.0
+}

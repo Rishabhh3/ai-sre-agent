@@ -1,0 +1,129 @@
+# c14-valkey-memory-pressure | deepseek-v4-pro-think-off | repeat 1 | 2026-12-16T17:20:46Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: cart error rate is high
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"cart","reasons":["memory 60.9% of limit vs baseline max 44.64%"],"mem_pct_of_limit":{"now":60.9,"baseline_avg":43.58,"baseline_max":44.64}}],"normal":["ad","astronomy-db","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":382,"changed_at":"2026-12-16T16:26:41Z","service":"valkey-cart","kind":"config","description":"valkey-cart config updated","changed_by":"deploy-bot"}]}
+>>> query_metrics({"hypothesis": "Check which services show abnormal metrics to find where the problem starts."})
+<<< query_metrics
+{"summary":"11 abnormal metric(s) in 8 of 23 services: ad, cart, checkout, frontend, frontend-proxy, otel-collector, quote, shipping","window":"2026-12-16T15:59Z to 2026-12-16T16:29Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 8.7 ms (server p95), normal 5.7-36.6: normal now; was abnormal for 20 of 30 min, first at 16:01Z","cart latency_p95: now 5.18 ms (server p95), normal 4.62-25.5: normal now; was abnormal for 19 of 30 min, first at 15:59Z (already abnormal at window start)","cart error_rate: now 11.3 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 1 of 30 min, first at 16:29Z","cart memory: now 60.8 % of memory limit, normal 43-44.6: ABOVE NORMAL (1.4x baseline max); abnormal for 3 of 30 min, first at 16:27Z","checkout latency_p95: now 155.0 ms (server p95), normal 159-515: BELOW NORMAL (0.6x baseline), rising; abnormal for 10 of 30 min, first at 16:00Z","checkout error_rate: now 7.14 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0); abnormal for 1 of 30 min, first at 16:29Z","frontend error_rate: now 2.29 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0); abnormal for 1 of 30 min, first at 16:29Z","frontend-proxy error_rate: now 1.32 % of requests, normal 0-0.03: ABOVE NORMAL (baseline is 0); abnormal for 1 of 30 min, first at 16:29Z","otel-collector cpu: now 5.3 % of one core, normal 2.96-12.1: BELOW NORMAL (0.7x baseline); abnormal for 6 of 30 min, first at 16:03Z","quote latency_p95: now 3.75 ms (server p95), normal 2.85-17: normal now; was abnormal for 15 of 30 min, first at 16:01Z","shipping latency_p95: now 16.0 ms (server p95), normal 8.2-49.4: normal now; was abnormal for 16 of 30 min, first at 16:02Z"],"normal":["astronomy-db","currency","email","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","payment","product-catalog","prometheus","recommendation","telemetry-docs","valkey-cart"]}
+--- agent ---
+The alert symptom (cart error rate) is confirmed: 11.3% now, first at 16:29Z. Errors also appear in checkout, frontend, frontend-proxy at the same time (16:29Z). Cart memory is climbing (60.8%, first abnormal 16:27Z). The valkey-cart config change was at 16:26:41Z — right before memory went abnormal (16:27Z) and errors started (16:29Z).
+
+Let me look at where errors start in traces.
+>>> get_traces({"hypothesis": "Errors start in cart (or a dependency) rather than in the callers, to find the origin.", "service": "cart", "kind": "errors"})
+>>> get_traces({"hypothesis": "Checkout errors may originate from cart, confirming cart as the root cause.", "service": "checkout", "kind": "errors"})
+<<< get_traces
+{"service":"cart","kind":"errors","window":"2026-12-16T16:13:36Z to 2026-12-16T16:28:36Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"28 of 262 (11%)","recent_sample_since":"2026-12-16T16:25:51Z","failed_traces_examined":"20 (limit reached, more exist)","summary":"2 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"cart: POST /oteldemo.CartService/AddItem","count_in_examined":15,"typical_path":"frontend-web → frontend-proxy → frontend → cart","example_error":"Status(StatusCode=\"FailedPrecondition\", Detail=\"Can't access cart storage. StackExchange.Redis.RedisServerException: OOM command not allowed when use…","first_error_at":"2026-12-16T16:26:47Z","last_error_at":"2026-12-16T16:28:30Z"},{"origin":"checkout: POST","count_in_examined":5,"typical_path":"load-generator → frontend-proxy → frontend → checkout","example_error":"shipping quote failure: failed POST to shipping service: expected 200, got 400","first_error_at":"2026-12-16T16:27:20Z","last_error_at":"2026-12-16T16:28:18Z"}],"noise_excluded":"none"}
+<<< get_traces
+{"service":"checkout","kind":"errors","window":"2026-12-16T16:13:37Z to 2026-12-16T16:28:37Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"5 of 32 (16%)","recent_sample_since":"2026-12-16T16:14:06Z","failed_traces_examined":"5 (all failed traces in the last 15 min)","summary":"1 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"checkout: POST","count_in_examined":5,"typical_path":"load-generator → frontend-proxy → frontend → checkout","example_error":"shipping quote failure: failed POST to shipping service: expected 200, got 400","first_error_at":"2026-12-16T16:27:20Z","last_error_at":"2026-12-16T16:28:18Z"}],"noise_excluded":"176 traces (container health checks: 176)"}
+--- agent ---
+The cart error origin is clear: `cart: POST AddItem` fails with `RedisServerException: OOM command not allowed when use…` — this is valkey-cart (Redis) running out of memory. First error at 16:26:47Z, right after the valkey-cart config change at 16:26:41Z.
+
+The checkout errors are a separate issue (shipping quote failure), unrelated to cart.
+
+Let me confirm the valkey-cart memory situation.
+>>> query_metrics({"hypothesis": "valkey-cart memory is exhausted after its config change, causing the OOM errors in cart.", "service": "valkey-cart", "metric": "memory"})
+>>> run_safe_command({"command": "recent_output", "container": "valkey-cart", "hypothesis": "valkey-cart logs show OOM errors after the config change."})
+<<< query_metrics
+{"service":"valkey-cart","window":"2026-12-16T16:00Z to 2026-12-16T16:30Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"memory":{"unit":"% of memory limit","now":41.1,"min":40.4,"max":41.7,"trend":"flat","baseline":41.3,"normal_range":[41.1,53.8],"verdict":"normal"}}}
+<<< run_safe_command
+{"command":"recent_output","container":"valkey-cart","output":["(no output)"]}
+--- agent ---
+Interesting — valkey-cart's own memory is normal (41.1%, flat). But the error message says "OOM command not allowed when used memory > 'maxmemory'". Let me check the valkey-cart config change — it may have set a maxmemory limit.
+>>> run_safe_command({"command": "container_config", "container": "valkey-cart", "hypothesis": "The valkey-cart config change lowered maxmemory, causing OOM despite normal memory usage."})
+<<< run_safe_command
+{"command":"container_config","container":"valkey-cart","output":["image: ghcr.io/valkey-io/valkey:9.2.1-alpine3.24","command: tini -- docker-entrypoint.sh sh -c : > /data/valkey.log && exec valkey-server --logfile /data/valkey.log","restart policy: unless-stopped","env:","  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","  VALKEY_VERSION=9.2.1"]}
+--- agent ---
+The config doesn't show maxmemory directly. Let me check the valkey log file for the OOM details.
+>>> run_safe_command({"command": "recent_output", "container": "valkey-cart", "hypothesis": "valkey-cart logs show OOM errors after the config change."})
+<<< run_safe_command
+Refused: already called with these arguments (the result is above). Try something else.
+>>> run_safe_command({"command": "disk_usage", "container": "valkey-cart", "hypothesis": "The valkey log file may reveal the maxmemory setting and OOM details."})
+<<< run_safe_command
+{"command":"disk_usage","container":"valkey-cart","output":["Filesystem                Size      Used Available Use% Mounted on","overlay                 223.6G     18.3G    193.9G   9% /","tmpfs                    64.0M         0     64.0M   0% /dev","shm                      64.0M         0     64.0M   0% /dev/shm","/dev/vda1               223.6G     18.3G    193.9G   9% /data","/dev/vda1               223.6G     18.3G    193.9G   9% /etc/resolv.conf","/dev/vda1               223.6G     18.3G    193.9G   9% /etc/hostname","/dev/vda1               223.6G     18.3G    193.9G   9% /etc/hosts","tmpfs                    64.0M         0     64.0M   0% /proc/interrupts","tmpfs                    64.0M         0     64.0M   0% /proc/kcore","tmpfs                    64.0M         0     64.0M   0% /proc/keys","tmpfs                     3.8G         0      3.8G   0% /proc/scsi","tmpfs                    64.0M         0     64.0M   0% /proc/timer_list","tmpfs                     3.8G         0      3.8G   0% /sys/firmware"]}
+--- agent ---
+Disk is fine. The key insight: valkey-cart's memory metric is normal (41.1%), but the error is "OOM command not allowed when used memory > 'maxmemory'". This means the config change likely set a `maxmemory` limit below the current usage. The valkey-cart memory metric shows % of memory *limit* — but that limit may be the container limit, not the Redis maxmemory setting.
+
+Let me check the valkey log file directly via the container's data directory.
+>>> run_safe_command({"command": "recent_output", "container": "cart", "hypothesis": "Cart service logs show the Redis OOM error details and confirm valkey-cart maxmemory is the cause."})
+<<< run_safe_command
+{"command":"recent_output","container":"cart","output":["2026-12-16T16:29:35.727344254Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:35.727374379Z       GetCartAsync called with userId=b2098ec1-cf72-4c38-983a-ef54c4f78032","2026-12-16T16:29:39.541415756Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:39.541435922Z       GetCartAsync called with userId=4654c1d7-85ef-457d-9201-a510d7cf5466","2026-12-16T16:29:39.548725797Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:39.548740506Z       GetCartAsync called with userId=4654c1d7-85ef-457d-9201-a510d7cf5466","2026-12-16T16:29:39.564263422Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:39.564307631Z       GetCartAsync called with userId=4654c1d7-85ef-457d-9201-a510d7cf5466","2026-12-16T16:29:43.168327299Z info: cart.cartstore.ValkeyCartStore[133092716]","2026-12-16T16:29:43.168368716Z       AddItemAsync called with userId=e6007b84-f96d-11f1-aae5-0a1e0cd69c4e, productId=9SIQT8TOJO, quantity=3","2026-12-16T16:29:43.169054424Z fail: cart.cartstore.ValkeyCartStore[1413758930]","2026-12-16T16:29:43.169061882Z       Valkey rejected the cart write: OOM command not allowed when used memory > 'maxmemory'","2026-12-16T16:29:43.170018091Z info: Grpc.AspNetCore.Server.ServerCallHandler[7]","2026-12-16T16:29:43.170037882Z       Error status code 'FailedPrecondition' with detail 'Can't access cart storage. StackExchange.Redis.RedisServerException: OOM command not allowed when used memory > 'maxmemory'.","2026-12-16T16:29:43.170046549Z          at cart.cartstore.ValkeyCartStore.AddItemAsync(String userId, String productId, Int32 quantity) in /usr/src/app/src/cartstore/ValkeyCartStore.cs:line 184' raised.","2026-12-16T16:29:43.199739882Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:43.199787757Z       GetCartAsync called with userId=e6007b84-f96d-11f1-aae5-0a1e0cd69c4e","2026-12-16T16:29:43.345161466Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:43.345193132Z       GetCartAsync called with userId=13c8b337-d778-43e8-9608-ba737310797a","2026-12-16T16:29:43.345195382Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:43.345196299Z       GetCartAsync called with userId=13c8b337-d778-43e8-9608-ba737310797a","2026-12-16T16:29:43.365536007Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:43.365558966Z       GetCartAsync called with userId=13c8b337-d778-43e8-9608-ba737310797a","2026-12-16T16:29:47.077733968Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:47.077776593Z       GetCartAsync called with userId=e8464ab5-a24c-4ae3-9feb-7c6cd88fa1c3","2026-12-16T16:29:47.087004801Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:47.087022634Z       GetCartAsync called with userId=e8464ab5-a24c-4ae3-9feb-7c6cd88fa1c3","2026-12-16T16:29:47.107702426Z info: cart.cartstore.ValkeyCartStore[1662118147]","2026-12-16T16:29:47.107743801Z       GetCartAsync called with userId=e8464ab5-a24c-4ae3-9feb-7c6cd88fa1c3"],"note":"output truncated: showing the newest 29 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The cart logs confirm the OOM error clearly. The valkey-cart config change at 16:26:41Z set a `maxmemory` limit, and the first OOM error appeared at 16:26:47Z — 6 seconds later. The valkey-cart memory metric (41.1% of container limit) is normal because the OOM is caused by Redis's own `maxmemory` setting, not the container limit.
+
+Let me confirm the maxmemory setting by checking the valkey log file.
+>>> run_safe_command({"command": "container_config", "container": "valkey-cart", "hypothesis": "The valkey-cart config change set a maxmemory limit below current usage, causing OOM."})
+<<< run_safe_command
+Refused: already called with these arguments (the result is above). Try something else.
+--- agent ---
+I already have the container_config result. The evidence is clear enough. Let me finalize.
+>>> update_hypothesis({"text": "The valkey-cart config change lowered maxmemory, causing OOM despite normal memory usage.", "status": "confirmed", "evidence": "Cart logs: \"Valkey rejected the cart write: OOM command not allowed when used memory > 'maxmemory'\" with first error at 16:26:47Z, 6 seconds after the valkey-cart config change at 16:26:41Z. valkey-cart's own memory metric is normal (41.1% of container limit), so the OOM is from Redis's maxmemory setting, not the container limit."})
+>>> update_hypothesis({"text": "valkey-cart memory is exhausted after its config change, causing the OOM errors in cart.", "status": "rejected", "evidence": "valkey-cart memory metric: now 41.1%, flat, normal range 41.1-53.8, verdict normal."})
+<<< update_hypothesis
+noted: [confirmed] The valkey-cart config change lowered maxmemory, causing OOM despite normal memory usage.
+<<< update_hypothesis
+noted: [rejected] valkey-cart memory is exhausted after its config change, causing the OOM errors in cart.
+--- agent ---
+LIKELY CAUSE: The valkey-cart config change at 16:26:41Z set a Redis `maxmemory` limit below the current data usage, causing Valkey to reject cart writes with "OOM command not allowed when used memory > 'maxmemory'".
+SERVICE: valkey-cart
+CONFIDENCE: high
+EVIDENCE:
+- Cart traces: `cart: POST AddItem` fails with `RedisServerException: OOM command not allowed when used memory > 'maxmemory'`, first error at 16:26:47Z.
+- Cart logs: "Valkey rejected the cart write: OOM command not allowed when used memory > 'maxmemory'" — 6 seconds after the valkey-cart config change at 16:26:41Z.
+- valkey-cart's own memory metric is normal (41.1% of container limit, flat), so the OOM is from Redis's `maxmemory` setting, not the container memory limit.
+- Cart error rate: 11.3% now, first abnormal at 16:29Z (alert symptom confirmed).
+=== FINDING ===
+{
+  "likely_cause": "The valkey-cart config change at 16:26:41Z set a Redis maxmemory limit below current data usage, causing Valkey to reject cart writes with \"OOM command not allowed when used memory > 'maxmemory'\".",
+  "service": "valkey-cart",
+  "confidence": "high",
+  "evidence": [
+    "Cart traces: cart: POST AddItem fails with RedisServerException: OOM command not allowed when used memory > 'maxmemory', first error at 16:26:47Z",
+    "Cart logs: 'Valkey rejected the cart write: OOM command not allowed when used memory > maxmemory' \u2014 6 seconds after the valkey-cart config change at 16:26:41Z",
+    "valkey-cart memory metric is normal (41.1% of container limit, flat, normal range 41.1-53.8), so the OOM is from Redis's maxmemory setting, not the container memory limit",
+    "Cart error rate: 11.3% now, first abnormal at 16:29Z (alert symptom confirmed)"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "rollback_change",
+  "target": "382",
+  "reason": "The valkey-cart config change at 16:26:41Z set maxmemory below current usage, and OOM errors began 6 seconds later; rolling back change 382 should restore the previous limit."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "Cart traces: cart: POST AddItem fails with RedisServerException: OOM command not allowed when used memory > 'maxmemory', first error at 16:26:47Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "Cart logs: 'Valkey rejected the cart write: OOM command not allowed when used memory > maxmemory' \u2014 6 seconds after the valkey-cart config change at 16:26:41Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "valkey-cart memory metric is normal (41.1% of container limit, flat, normal range 41.1-53.8), so the OOM is from Redis's maxmemory setting, not the container memory limit",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "Cart error rate: 11.3% now, first abnormal at 16:29Z (alert symptom confirmed)",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 4,
+  "total": 4,
+  "unchecked": 0,
+  "rate": 1.0
+}

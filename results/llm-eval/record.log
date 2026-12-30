@@ -1,0 +1,988 @@
+recording 15 cases: c02-false-alarm-unrelated-deploy, c03-false-alarm-same-service-deploy, c04-recommendation-memory-leak, c05-ad-high-cpu, c06-payment-failure, c07-payment-partial-failure-decoy, c08-ad-failure, c09-product-catalog-failure, c10-email-memory-leak, c11-cart-failure, c12-product-catalog-lock-contention, c13-shipping-slowdown, c14-valkey-memory-pressure, c15-payment-unreachable, c16-ad-high-cpu-no-change
+(the monitoring stack, grafana, jaeger, opensearch, otel-collector, prometheus, is not counted in 'healthy')
+
+===== c02-false-alarm-unrelated-deploy (2026-12-16T10:10:13Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+captured 874 calls (0 errors) between 2026-12-16T10:10:14Z and 2026-12-16T10:11:37Z
+{"case": "c02-false-alarm-unrelated-deploy", "result": "recorded", "symptom": null, "calls": 874}
+
+===== c03-false-alarm-same-service-deploy (2026-12-16T10:11:37Z) =====
+preflight orders flowing: OK (PlaceOrder 0.021/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'product-catalog': ['cpu 40.9% of one core (high) vs baseline avg 25.45% (1.6x)']} (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+recording 16 cases: c01-false-alarm, c02-false-alarm-unrelated-deploy, c03-false-alarm-same-service-deploy, c04-recommendation-memory-leak, c05-ad-high-cpu, c06-payment-failure, c07-payment-partial-failure-decoy, c08-ad-failure, c09-product-catalog-failure, c10-email-memory-leak, c11-cart-failure, c12-product-catalog-lock-contention, c13-shipping-slowdown, c14-valkey-memory-pressure, c15-payment-unreachable, c16-ad-high-cpu-no-change
+(the monitoring stack, grafana, jaeger, opensearch, otel-collector, prometheus, is not counted in 'healthy')
+
+===== c01-false-alarm (2026-12-16T12:53:13Z) =====
+preflight orders flowing: OK (PlaceOrder 0.046/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['memory 76.8% of limit vs baseline max 48.28%']} (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.029/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['memory 76.8% of limit vs baseline max 48.28%']} (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['memory 76.8% of limit vs baseline max 48.28%']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.050/s, 34 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.050/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.037/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'quote': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.021/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+captured 448 calls (0 errors) between 2026-12-16T13:13:22Z and 2026-12-16T13:14:26Z
+{"case": "c01-false-alarm", "result": "recorded", "symptom": null, "calls": 448}
+
+===== c02-false-alarm-unrelated-deploy (2026-12-16T13:14:26Z) =====
+preflight orders flowing: OK (PlaceOrder 0.033/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+captured 448 calls (0 errors) between 2026-12-16T13:14:27Z and 2026-12-16T13:15:29Z
+{"case": "c02-false-alarm-unrelated-deploy", "result": "recorded", "symptom": null, "calls": 448}
+
+===== c03-false-alarm-same-service-deploy (2026-12-16T13:15:30Z) =====
+preflight orders flowing: OK (PlaceOrder 0.050/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+captured 448 calls (0 errors) between 2026-12-16T13:15:31Z and 2026-12-16T13:16:33Z
+{"case": "c03-false-alarm-same-service-deploy", "result": "recorded", "symptom": null, "calls": 448}
+
+===== c04-recommendation-memory-leak (2026-12-16T13:16:33Z) =====
+preflight orders flowing: OK (PlaceOrder 0.050/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T13:16:35Z] symptom visible: not yet (recommendation normal) after 0 s
+[2026-12-16T13:16:56Z] symptom visible: not yet (recommendation normal) after 21 s
+[2026-12-16T13:17:16Z] symptom visible: not yet (recommendation normal) after 41 s
+[2026-12-16T13:17:37Z] symptom visible: not yet (recommendation normal) after 62 s
+[2026-12-16T13:17:57Z] symptom visible: not yet (recommendation normal) after 82 s
+[2026-12-16T13:18:18Z] symptom visible: not yet (recommendation normal) after 103 s
+[2026-12-16T13:18:38Z] symptom visible: yes (recommendation unusual: memory 91.8% of limit vs baseline max 43.04%) after 123 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T13:21:10Z and 2026-12-16T13:22:23Z
+[2026-12-16T13:22:26Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 2x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T13:23:26Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']} (monitoring stack, not counted: jaeger unusual)) after 61 s
+[2026-12-16T13:24:27Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']} (monitoring stack, not counted: jaeger unusual)) after 121 s
+[2026-12-16T13:25:27Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']} (monitoring stack, not counted: jaeger unusual)) after 182 s
+[2026-12-16T13:26:27Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']} (monitoring stack, not counted: jaeger unusual)) after 242 s
+[2026-12-16T13:27:28Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 302 s
+[2026-12-16T13:28:28Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 363 s
+[2026-12-16T13:29:29Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 423 s
+[2026-12-16T13:30:29Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 484 s
+[2026-12-16T13:31:29Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 544 s
+[2026-12-16T13:32:30Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 604 s
+[2026-12-16T13:33:30Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 3x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 665 s
+[2026-12-16T13:34:30Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 2x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 725 s
+[2026-12-16T13:35:31Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 2x in the last 15 min (baseline: 0)', 'crash messages in recent logs (see crash_clues)']}) after 785 s
+[2026-12-16T13:36:31Z] all services normal: not yet (1 shop services look unusual: {'recommendation': ['restarted 1x in the last 15 min (baseline: 0)']}) after 846 s
+[2026-12-16T13:37:31Z] all services normal: yes (all shop services normal) after 906 s
+{"case": "c04-recommendation-memory-leak", "result": "recorded", "symptom": {"visible": true, "detail": "recommendation unusual: restarted 2x in the last 15 min (baseline: 0); crash messages in recent logs (see crash_clues)", "waited_s": 274}, "calls": 448}
+
+===== c05-ad-high-cpu (2026-12-16T13:37:31Z) =====
+preflight orders flowing: OK (PlaceOrder 0.054/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T13:37:33Z] symptom visible: not yet (ad normal) after 0 s
+[2026-12-16T13:37:54Z] symptom visible: not yet (ad normal) after 21 s
+[2026-12-16T13:38:14Z] symptom visible: yes (ad unusual: cpu 92.8% of one core (high) vs baseline avg 1.07% (86.7x)) after 41 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T13:40:46Z and 2026-12-16T13:42:25Z
+[2026-12-16T13:42:27Z] all services normal: not yet (1 shop services look unusual: {'ad': ['cpu 386.6% of one core (high) vs baseline avg 1.07% (361.3x)']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T13:43:27Z] all services normal: not yet (1 shop services look unusual: {'ad': ['cpu 215% of one core (high) vs baseline avg 1.07% (200.9x)']} (monitoring stack, not counted: jaeger unusual)) after 61 s
+[2026-12-16T13:44:28Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 121 s
+{"case": "c05-ad-high-cpu", "result": "recorded", "symptom": {"visible": true, "detail": "ad unusual: cpu 397.5% of one core (high) vs baseline avg 1.07% (371.5x)", "waited_s": 192}, "calls": 448}
+
+===== c06-payment-failure (2026-12-16T13:44:28Z) =====
+preflight orders flowing: OK (PlaceOrder 0.050/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T13:44:30Z] symptom visible: not yet (payment, checkout normal) after 0 s
+[2026-12-16T13:44:50Z] symptom visible: not yet (payment, checkout normal) after 21 s
+[2026-12-16T13:45:11Z] symptom visible: not yet (payment, checkout normal) after 41 s
+[2026-12-16T13:45:31Z] symptom visible: not yet (payment, checkout normal) after 62 s
+[2026-12-16T13:45:52Z] symptom visible: not yet (payment, checkout normal) after 83 s
+[2026-12-16T13:46:12Z] symptom visible: yes (payment: error_rate 18.8 (ABOVE NORMAL (baseline is 0))) after 103 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T13:48:43Z and 2026-12-16T13:49:41Z
+[2026-12-16T13:49:42Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 0 s
+{"case": "c06-payment-failure", "result": "recorded", "symptom": {"visible": true, "detail": "payment: error_rate 57.9 (ABOVE NORMAL (baseline is 0))", "waited_s": 253}, "calls": 448}
+
+===== c07-payment-partial-failure-decoy (2026-12-16T13:49:43Z) =====
+preflight orders flowing: OK (PlaceOrder 0.075/s, 42 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 23.4 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 4 of 20 min, first at 13:46Z; payment error_rate: now 88.9 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 4 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 36 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 20.0 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 6 of 20 min, first at 13:46Z; payment error_rate: now 92.3 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 6 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 9.68 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 38.5 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 36 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.037/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 13:46Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 13:47Z (already abnormal at window start); payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 13:47Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 13:49Z (already abnormal at window start); payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 13:49Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.050/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 13:51Z (already abnormal at window start); payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 13:51Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.050/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T14:13:52Z] symptom visible: not yet (payment, checkout normal) after 1 s
+[2026-12-16T14:14:13Z] symptom visible: not yet (payment, checkout normal) after 21 s
+[2026-12-16T14:14:33Z] symptom visible: not yet (payment, checkout normal) after 42 s
+[2026-12-16T14:14:54Z] symptom visible: not yet (payment, checkout normal) after 62 s
+[2026-12-16T14:15:14Z] symptom visible: not yet (payment, checkout normal) after 83 s
+[2026-12-16T14:15:35Z] symptom visible: not yet (payment, checkout normal) after 103 s
+[2026-12-16T14:15:55Z] symptom visible: not yet (payment, checkout normal) after 124 s
+[2026-12-16T14:16:16Z] symptom visible: not yet (payment, checkout normal) after 144 s
+[2026-12-16T14:16:36Z] symptom visible: not yet (payment, checkout normal) after 165 s
+[2026-12-16T14:16:57Z] symptom visible: not yet (payment, checkout normal) after 185 s
+[2026-12-16T14:17:17Z] symptom visible: yes (payment: error_rate 40.0 (ABOVE NORMAL (baseline is 0))) after 206 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T14:19:48Z and 2026-12-16T14:20:52Z
+[2026-12-16T14:20:54Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 0 s
+{"case": "c07-payment-partial-failure-decoy", "result": "recorded", "symptom": {"visible": true, "detail": "payment: error_rate 42.9 (ABOVE NORMAL (baseline is 0))", "waited_s": 356}, "calls": 448}
+
+===== c08-ad-failure (2026-12-16T14:20:54Z) =====
+preflight orders flowing: OK (PlaceOrder 0.021/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 3.77 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 33.3 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 1.92 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 16.7 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 1.82 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 12.5 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.067/s, 36 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.067/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.062/s, 34 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z; payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 14:17Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.062/s, 34 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T14:39:02Z] symptom visible: not yet (ad normal) after 0 s
+[2026-12-16T14:39:22Z] symptom visible: not yet (ad normal) after 21 s
+[2026-12-16T14:39:42Z] symptom visible: not yet (ad normal) after 41 s
+[2026-12-16T14:40:03Z] symptom visible: not yet (ad normal) after 61 s
+[2026-12-16T14:40:23Z] symptom visible: not yet (ad normal) after 82 s
+[2026-12-16T14:40:43Z] symptom visible: not yet (ad normal) after 102 s
+[2026-12-16T14:41:04Z] symptom visible: not yet (ad normal) after 123 s
+[2026-12-16T14:41:24Z] symptom visible: not yet (ad normal) after 143 s
+[2026-12-16T14:41:44Z] symptom visible: not yet (ad normal) after 163 s
+[2026-12-16T14:42:05Z] symptom visible: yes (ad: error_rate 6.18 (ABOVE NORMAL (baseline is 0))) after 184 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T14:44:36Z and 2026-12-16T14:45:32Z
+[2026-12-16T14:45:34Z] all services normal: not yet (1 shop services look unusual: {'frontend-proxy': ['memory 65.7% of limit vs baseline max 51.93%']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T14:46:34Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 61 s
+{"case": "c08-ad-failure", "result": "recorded", "symptom": {"visible": true, "detail": "ad: error_rate 7.62 (ABOVE NORMAL (baseline is 0))", "waited_s": 334}, "calls": 448}
+
+===== c09-product-catalog-failure (2026-12-16T14:46:34Z) =====
+preflight orders flowing: OK (PlaceOrder 0.046/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 9.84 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 5 of 20 min, first at 14:42Z; frontend error_rate: now 0.727 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0); abnormal for 3 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 7.76 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 7 of 20 min, first at 14:42Z; frontend error_rate: now 0.551 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0); abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.054/s, 36 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.943 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z; frontend error_rate: now 0.0613 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.067/s, 36 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.067/s, 34 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.029/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.017/s, 13 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 8 of 20 min, first at 14:42Z (already abnormal at window start); frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 14:43Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.029/s, 16 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 6 of 20 min, first at 14:44Z (already abnormal at window start); frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 4 of 20 min, first at 14:44Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: ad error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 4 of 20 min, first at 14:46Z (already abnormal at window start); frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 3 of 20 min, first at 14:46Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.029/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T15:09:02Z] all services normal: yes (all shop services normal) after 0 s
+{"case": "c09-product-catalog-failure", "result": "error: flagd still serves the old variant of 'productCatalogFailure'", "symptom": null, "calls": null}
+
+===== c10-email-memory-leak (2026-12-16T15:09:02Z) =====
+preflight orders flowing: OK (PlaceOrder 0.029/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T15:09:04Z] symptom visible: not yet (email normal) after 0 s
+[2026-12-16T15:09:24Z] symptom visible: not yet (email normal) after 21 s
+[2026-12-16T15:09:45Z] symptom visible: not yet (email normal) after 41 s
+[2026-12-16T15:10:05Z] symptom visible: not yet (email normal) after 61 s
+[2026-12-16T15:10:25Z] symptom visible: not yet (email normal) after 82 s
+[2026-12-16T15:10:46Z] symptom visible: not yet (email normal) after 102 s
+[2026-12-16T15:11:06Z] symptom visible: not yet (email normal) after 122 s
+[2026-12-16T15:11:27Z] symptom visible: not yet (email normal) after 143 s
+[2026-12-16T15:11:47Z] symptom visible: not yet (email normal) after 163 s
+[2026-12-16T15:12:07Z] symptom visible: not yet (email normal) after 184 s
+[2026-12-16T15:12:28Z] symptom visible: not yet (email normal) after 204 s
+[2026-12-16T15:12:48Z] symptom visible: not yet (email normal) after 224 s
+[2026-12-16T15:13:08Z] symptom visible: yes (email unusual: memory 99.8% of limit vs baseline max 73.85%) after 245 s
+symptom visible; checking it lasts 150 s
+[2026-12-16T15:15:39Z] symptom visible: not yet (email normal) after 1 s
+[2026-12-16T15:16:00Z] symptom visible: not yet (email normal) after 21 s
+[2026-12-16T15:16:20Z] symptom visible: not yet (email normal) after 41 s
+[2026-12-16T15:16:41Z] symptom visible: not yet (email normal) after 62 s
+[2026-12-16T15:17:01Z] symptom visible: not yet (email normal) after 82 s
+[2026-12-16T15:17:21Z] symptom visible: not yet (email normal) after 102 s
+[2026-12-16T15:17:42Z] symptom visible: not yet (email normal) after 123 s
+[2026-12-16T15:18:02Z] symptom visible: not yet (email normal) after 143 s
+[2026-12-16T15:18:22Z] symptom visible: not yet (email normal) after 163 s
+[2026-12-16T15:18:43Z] symptom visible: not yet (email normal) after 184 s
+[2026-12-16T15:19:03Z] symptom visible: not yet (email normal) after 204 s
+[2026-12-16T15:19:24Z] symptom visible: not yet (email normal) after 225 s
+[2026-12-16T15:19:44Z] symptom visible: not yet (email normal) after 245 s
+[2026-12-16T15:20:04Z] symptom visible: not yet (email normal) after 265 s
+[2026-12-16T15:20:25Z] symptom visible: not yet (email normal) after 286 s
+[2026-12-16T15:20:45Z] symptom visible: not yet (email normal) after 306 s
+[2026-12-16T15:20:47Z] all services normal: yes (all shop services normal) after 0 s
+{"case": "c10-email-memory-leak", "result": "unfair: symptom not visible", "symptom": {"visible": false, "detail": "email normal", "waited_s": 701}, "calls": null}
+
+===== c11-cart-failure (2026-12-16T15:20:47Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 21 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T15:20:49Z] symptom visible: not yet (cart normal) after 0 s
+[2026-12-16T15:21:10Z] symptom visible: yes (cart: memory 56.2 (ABOVE NORMAL (1.3x baseline max))) after 21 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T15:23:41Z and 2026-12-16T15:24:40Z
+[2026-12-16T15:24:42Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T15:25:42Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual)) after 61 s
+[2026-12-16T15:26:42Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual)) after 121 s
+[2026-12-16T15:27:43Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 181 s
+[2026-12-16T15:28:43Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 241 s
+[2026-12-16T15:29:43Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 302 s
+[2026-12-16T15:30:44Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 362 s
+[2026-12-16T15:31:44Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 422 s
+[2026-12-16T15:32:44Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 483 s
+[2026-12-16T15:33:44Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 543 s
+[2026-12-16T15:34:45Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 603 s
+[2026-12-16T15:35:45Z] all services normal: yes (all shop services normal) after 663 s
+{"case": "c11-cart-failure", "result": "recorded", "symptom": {"visible": true, "detail": "cart: error_rate 0.758 (ABOVE NORMAL (baseline is 0))", "waited_s": 171}, "calls": 448}
+
+===== c12-product-catalog-lock-contention (2026-12-16T15:35:45Z) =====
+preflight orders flowing: OK (PlaceOrder 0.054/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 15:23Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 15:23Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 15:23Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 15:23Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 15:23Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 15:25Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T15:47:54Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 0 s
+[2026-12-16T15:48:14Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 21 s
+[2026-12-16T15:48:35Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 42 s
+[2026-12-16T15:48:55Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 62 s
+[2026-12-16T15:49:16Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 83 s
+[2026-12-16T15:49:36Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 103 s
+[2026-12-16T15:49:57Z] symptom visible: not yet (product-catalog, astronomy-db normal) after 123 s
+[2026-12-16T15:50:17Z] symptom visible: yes (product-catalog: error_rate 0.559 (ABOVE NORMAL (baseline is 0))) after 144 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T15:52:48Z and 2026-12-16T15:53:39Z
+[2026-12-16T15:53:40Z] all services normal: not yet (1 shop services look unusual: {'frontend-proxy': ['memory 68.6% of limit vs baseline max 51.93%']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T15:54:41Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 60 s
+{"case": "c12-product-catalog-lock-contention", "result": "recorded", "symptom": {"visible": true, "detail": "product-catalog: latency_p95 12500.0 (ABOVE NORMAL (37.1x baseline)), error_rate 2.85 (ABOVE NORMAL (baseline is 0))", "waited_s": 294}, "calls": 448}
+
+===== c13-shipping-slowdown (2026-12-16T15:54:41Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 2.69 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0), rising; abnormal for 4 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 3.36 % of requests, normal 0-0.03: ABOVE NORMAL (baseline is 0), rising; abnormal for 5 of 20 min, first at 15:50Z; product-catalog error_rate: now 4.38 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal f)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 1.23 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0), rising; abnormal for 6 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 1.44 % of requests, normal 0-0.03: ABOVE NORMAL (baseline is 0), rising; abnormal for 7 of 20 min, first at 15:50Z; product-catalog error_rate: now 1.75 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal f)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.428 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.384 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z; product-catalog error_rate: now 0.58 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 9 of 20 min, first at 15:50Z; recommend)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z; product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 9 of 20 min, first at 15:50Z; recommendation error_rate: now 0.0 %)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z; product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 9 of 20 min, first at 15:50Z; recommendation error_rate: now 0.0 %)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z; product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 9 of 20 min, first at 15:50Z; recommendation error_rate: now 0.0 %)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 34 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z; product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 9 of 20 min, first at 15:50Z; recommendation error_rate: now 0.0 %)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.054/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z; product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 9 of 20 min, first at 15:50Z; recommendation error_rate: now 0.0 %)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 7 of 20 min, first at 15:51Z; frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 8 of 20 min, first at 15:50Z (already abnormal at window start); product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 9 of 20 min, first at 15:50Z (a)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 6 of 20 min, first at 15:52Z (already abnormal at window start); frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 6 of 20 min, first at 15:52Z (already abnormal at window start); product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal )
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 4 of 20 min, first at 15:54Z (already abnormal at window start); frontend-proxy error_rate: now 0.0 % of requests, normal 0-0.03: normal now; was abnormal for 4 of 20 min, first at 15:54Z (already abnormal at window start); product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal )
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.054/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: product-catalog error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 15:56Z (already abnormal at window start); recommendation error_rate: now 0.0 % of requests, normal 0-0.75: normal now; was abnormal for 3 of 20 min, first at 15:56Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T16:18:50Z] symptom visible: not yet (shipping normal) after 0 s
+[2026-12-16T16:19:11Z] symptom visible: not yet (shipping normal) after 21 s
+[2026-12-16T16:19:31Z] symptom visible: not yet (shipping normal) after 41 s
+[2026-12-16T16:19:52Z] symptom visible: not yet (shipping normal) after 62 s
+[2026-12-16T16:20:12Z] symptom visible: not yet (shipping normal) after 82 s
+[2026-12-16T16:20:32Z] symptom visible: not yet (shipping normal) after 103 s
+[2026-12-16T16:20:53Z] symptom visible: not yet (shipping normal) after 123 s
+[2026-12-16T16:21:13Z] symptom visible: not yet (shipping normal) after 144 s
+[2026-12-16T16:21:34Z] symptom visible: not yet (shipping normal) after 164 s
+[2026-12-16T16:21:54Z] symptom visible: not yet (shipping normal) after 184 s
+[2026-12-16T16:22:15Z] symptom visible: not yet (shipping normal) after 205 s
+[2026-12-16T16:22:35Z] symptom visible: not yet (shipping normal) after 225 s
+[2026-12-16T16:22:55Z] symptom visible: not yet (shipping normal) after 245 s
+[2026-12-16T16:23:16Z] symptom visible: not yet (shipping normal) after 266 s
+[2026-12-16T16:23:36Z] symptom visible: not yet (shipping normal) after 286 s
+[2026-12-16T16:23:56Z] symptom visible: not yet (shipping normal) after 307 s
+[2026-12-16T16:24:17Z] symptom visible: not yet (shipping normal) after 327 s
+[2026-12-16T16:24:37Z] symptom visible: not yet (shipping normal) after 347 s
+[2026-12-16T16:24:58Z] symptom visible: not yet (shipping normal) after 368 s
+[2026-12-16T16:25:18Z] symptom visible: not yet (shipping normal) after 388 s
+[2026-12-16T16:25:38Z] symptom visible: not yet (shipping normal) after 408 s
+[2026-12-16T16:25:59Z] symptom visible: not yet (shipping normal) after 429 s
+[2026-12-16T16:26:19Z] symptom visible: not yet (shipping normal) after 449 s
+[2026-12-16T16:26:40Z] symptom visible: not yet (shipping normal) after 470 s
+[2026-12-16T16:26:41Z] all services normal: yes (all shop services normal) after 0 s
+{"case": "c13-shipping-slowdown", "result": "unfair: symptom not visible", "symptom": {"visible": false, "detail": "shipping normal", "waited_s": 470}, "calls": null}
+
+===== c14-valkey-memory-pressure (2026-12-16T16:26:41Z) =====
+preflight orders flowing: OK (PlaceOrder 0.025/s, 12 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T16:26:43Z] symptom visible: not yet (cart, valkey-cart normal) after 1 s
+[2026-12-16T16:27:03Z] symptom visible: yes (cart unusual: memory 60.1% of limit vs baseline max 44.64%) after 21 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T16:29:34Z and 2026-12-16T16:30:27Z
+[2026-12-16T16:30:29Z] all services normal: not yet (1 shop services look unusual: {'cart': ['memory 60.5% of limit vs baseline max 44.64%']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T16:31:29Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 61.0% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual)) after 60 s
+[2026-12-16T16:32:29Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 61.0% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual)) after 121 s
+[2026-12-16T16:33:30Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 61.0% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual)) after 181 s
+[2026-12-16T16:34:30Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.4% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 241 s
+[2026-12-16T16:35:30Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.3% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 301 s
+[2026-12-16T16:36:30Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.3% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 362 s
+[2026-12-16T16:37:30Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.4% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 422 s
+[2026-12-16T16:38:31Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.4% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 482 s
+[2026-12-16T16:39:31Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.5% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 543 s
+[2026-12-16T16:40:31Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.4% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 603 s
+[2026-12-16T16:41:32Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.4% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 663 s
+[2026-12-16T16:42:32Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.5% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 724 s
+[2026-12-16T16:43:32Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.5% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 784 s
+[2026-12-16T16:44:33Z] all services normal: not yet (2 shop services look unusual: {'cart': ['memory 60.5% of limit vs baseline max 44.64%'], 'valkey-cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 844 s
+[2026-12-16T16:45:33Z] all services normal: not yet (1 shop services look unusual: {'cart': ['memory 60.5% of limit vs baseline max 44.64%']}) after 904 s
+[2026-12-16T16:46:33Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 965 s
+[2026-12-16T16:47:34Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1025 s
+[2026-12-16T16:48:34Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1085 s
+[2026-12-16T16:49:34Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1146 s
+[2026-12-16T16:50:35Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1206 s
+[2026-12-16T16:51:35Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1266 s
+[2026-12-16T16:52:35Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1327 s
+[2026-12-16T16:53:36Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1387 s
+[2026-12-16T16:54:36Z] all services normal: not yet (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']}) after 1447 s
+{"case": "c14-valkey-memory-pressure", "result": "recorded", "symptom": {"visible": true, "detail": "cart unusual: memory 60.9% of limit vs baseline max 44.64%", "waited_s": 171}, "calls": 448}
+
+===== c15-payment-unreachable (2026-12-16T16:54:36Z) =====
+preflight orders flowing: OK (PlaceOrder 0.050/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'cart': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:00:40Z] symptom visible: not yet (checkout normal) after 0 s
+[2026-12-16T17:01:01Z] symptom visible: not yet (checkout normal) after 21 s
+[2026-12-16T17:01:21Z] symptom visible: not yet (checkout normal) after 41 s
+[2026-12-16T17:01:42Z] symptom visible: not yet (checkout normal) after 62 s
+[2026-12-16T17:02:02Z] symptom visible: not yet (checkout normal) after 82 s
+[2026-12-16T17:02:23Z] symptom visible: not yet (checkout normal) after 103 s
+[2026-12-16T17:02:43Z] symptom visible: not yet (checkout normal) after 123 s
+[2026-12-16T17:03:03Z] symptom visible: yes (checkout: error_rate 8.33 (ABOVE NORMAL (baseline is 0))) after 143 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T17:05:35Z and 2026-12-16T17:06:42Z
+[2026-12-16T17:06:45Z] all services normal: not yet (1 shop services look unusual: {'frontend-proxy': ['memory 69.3% of limit vs baseline max 51.93%']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T17:07:45Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 60 s
+{"case": "c15-payment-unreachable", "result": "recorded", "symptom": {"visible": true, "detail": "checkout: error_rate 22.6 (ABOVE NORMAL (baseline is 0))", "waited_s": 294}, "calls": 448}
+
+===== c16-ad-high-cpu-no-change (2026-12-16T17:07:45Z) =====
+preflight orders flowing: OK (PlaceOrder 0.050/s, 32 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 21.7 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 5 of 20 min, first at 17:03Z; frontend error_rate: now 0.827 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0); abnormal for 4 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 8.77 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0), rising; abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.328 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.038/s, 18 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 1.72 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.0647 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.050/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.033/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.029/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z; frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 20 min, first at 17:03Z (already abnormal at window start); frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 20 min, first at 17:04Z)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.054/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 20 min, first at 17:05Z (already abnormal at window start); frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 4 of 20 min, first at 17:05Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 22 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: FAIL (errors in the last 20 min: checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 3 of 20 min, first at 17:07Z (already abnormal at window start))
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:29:55Z] symptom visible: not yet (ad normal) after 1 s
+[2026-12-16T17:30:16Z] symptom visible: yes (ad unusual: cpu 45.8% of one core (high) vs baseline avg 1.07% (42.8x)) after 21 s
+symptom visible; checking it lasts 150 s
+captured 448 calls (0 errors) between 2026-12-16T17:32:47Z and 2026-12-16T17:34:33Z
+[2026-12-16T17:34:34Z] all services normal: not yet (1 shop services look unusual: {'ad': ['cpu 384.4% of one core (high) vs baseline avg 1.07% (359.3x)']} (monitoring stack, not counted: jaeger unusual)) after 0 s
+[2026-12-16T17:35:35Z] all services normal: not yet (1 shop services look unusual: {'ad': ['cpu 203.1% of one core (high) vs baseline avg 1.07% (189.8x)']} (monitoring stack, not counted: jaeger unusual)) after 61 s
+[2026-12-16T17:36:35Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 121 s
+{"case": "c16-ad-high-cpu-no-change", "result": "recorded", "symptom": {"visible": true, "detail": "ad unusual: cpu 397.1% of one core (high) vs baseline avg 1.07% (371.1x)", "waited_s": 171}, "calls": 448}
+redo start 17:36:38
+recording 3 cases: c09-product-catalog-failure, c10-email-memory-leak, c13-shipping-slowdown
+(the monitoring stack, grafana, jaeger, opensearch, otel-collector, prometheus, is not counted in 'healthy')
+
+===== c09-product-catalog-failure (2026-12-16T17:36:39Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:36:40Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 0 s
+{"case": "c09-product-catalog-failure", "result": "error: set_flag() got an unexpected keyword argument 'confirm_timeout_s'", "symptom": null, "calls": null}
+
+===== c10-email-memory-leak (2026-12-16T17:36:40Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:36:41Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 0 s
+{"case": "c10-email-memory-leak", "result": "error: set_flag() got an unexpected keyword argument 'confirm_timeout_s'", "symptom": null, "calls": null}
+
+===== c13-shipping-slowdown (2026-12-16T17:36:41Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:36:42Z] all services normal: yes (all shop services normal (monitoring stack, not counted: jaeger unusual)) after 0 s
+{"case": "c13-shipping-slowdown", "result": "error: set_flag() got an unexpected keyword argument 'confirm_timeout_s'", "symptom": null, "calls": null}
+redo start (2) 17:37:07
+recording 3 cases: c09-product-catalog-failure, c10-email-memory-leak, c13-shipping-slowdown
+(the monitoring stack, grafana, jaeger, opensearch, otel-collector, prometheus, is not counted in 'healthy')
+
+===== c09-product-catalog-failure (2026-12-16T17:37:08Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']} (monitoring stack, not counted: jaeger unusual))
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.054/s, 34 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.058/s, 38 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.062/s, 36 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.042/s, 20 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.037/s, 24 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: FAIL (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']})
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+preflight not clean yet; checking again in 2 min
+preflight orders flowing: OK (PlaceOrder 0.046/s, 26 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:54:46Z] all services normal: yes (all shop services normal) after 0 s
+{"case": "c09-product-catalog-failure", "result": "error: flagd still serves the old variant of 'productCatalogFailure'", "symptom": null, "calls": null}
+
+===== c10-email-memory-leak (2026-12-16T17:54:46Z) =====
+preflight orders flowing: OK (PlaceOrder 0.042/s, 28 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T17:54:48Z] symptom visible: not yet (email normal) after 0 s
+[2026-12-16T17:55:08Z] symptom visible: not yet (email normal) after 21 s
+[2026-12-16T17:55:28Z] symptom visible: not yet (email normal) after 41 s
+[2026-12-16T17:55:49Z] symptom visible: not yet (email normal) after 62 s
+[2026-12-16T17:56:10Z] symptom visible: not yet (email normal) after 82 s
+[2026-12-16T17:56:30Z] symptom visible: not yet (email normal) after 103 s
+[2026-12-16T17:56:50Z] symptom visible: not yet (email normal) after 123 s
+[2026-12-16T17:57:11Z] symptom visible: not yet (email normal) after 144 s
+[2026-12-16T17:57:32Z] symptom visible: not yet (email normal) after 164 s
+[2026-12-16T17:57:52Z] symptom visible: not yet (email normal) after 185 s
+[2026-12-16T17:58:13Z] symptom visible: not yet (email normal) after 206 s
+[2026-12-16T17:58:33Z] symptom visible: not yet (email normal) after 226 s
+[2026-12-16T17:58:54Z] symptom visible: not yet (email normal) after 246 s
+[2026-12-16T17:59:14Z] symptom visible: not yet (email normal) after 267 s
+[2026-12-16T17:59:34Z] symptom visible: not yet (email normal) after 287 s
+[2026-12-16T17:59:55Z] symptom visible: not yet (email normal) after 308 s
+[2026-12-16T18:00:15Z] symptom visible: not yet (email normal) after 328 s
+[2026-12-16T18:00:36Z] symptom visible: not yet (email normal) after 348 s
+[2026-12-16T18:00:56Z] symptom visible: not yet (email normal) after 369 s
+[2026-12-16T18:01:17Z] symptom visible: not yet (email normal) after 389 s
+[2026-12-16T18:01:37Z] symptom visible: not yet (email normal) after 410 s
+[2026-12-16T18:01:57Z] symptom visible: not yet (email normal) after 430 s
+[2026-12-16T18:02:18Z] symptom visible: not yet (email normal) after 450 s
+[2026-12-16T18:02:38Z] symptom visible: not yet (email normal) after 471 s
+[2026-12-16T18:02:59Z] symptom visible: not yet (email normal) after 491 s
+[2026-12-16T18:03:19Z] symptom visible: not yet (email normal) after 512 s
+[2026-12-16T18:03:39Z] symptom visible: not yet (email normal) after 532 s
+[2026-12-16T18:04:00Z] symptom visible: not yet (email normal) after 552 s
+[2026-12-16T18:04:20Z] symptom visible: not yet (email normal) after 573 s
+[2026-12-16T18:04:41Z] symptom visible: not yet (email normal) after 593 s
+[2026-12-16T18:05:01Z] symptom visible: not yet (email normal) after 614 s
+[2026-12-16T18:05:21Z] symptom visible: not yet (email normal) after 634 s
+[2026-12-16T18:05:42Z] symptom visible: not yet (email normal) after 655 s
+[2026-12-16T18:06:02Z] symptom visible: not yet (email normal) after 675 s
+[2026-12-16T18:06:23Z] symptom visible: not yet (email normal) after 695 s
+[2026-12-16T18:06:43Z] symptom visible: not yet (email normal) after 716 s
+[2026-12-16T18:06:45Z] all services normal: yes (all shop services normal) after 0 s
+{"case": "c10-email-memory-leak", "result": "unfair: symptom not visible", "symptom": {"visible": false, "detail": "email normal", "waited_s": 716}, "calls": null}
+
+===== c13-shipping-slowdown (2026-12-16T18:06:45Z) =====
+preflight orders flowing: OK (PlaceOrder 0.054/s, 30 order spans in Jaeger (5 min))
+preflight flags all off: OK (all off)
+preflight services normal: OK (all shop services normal)
+preflight no recent errors: OK (no abnormal error rate in the last 20 min)
+preflight caffeinate: OK (running)
+[2026-12-16T18:06:46Z] symptom visible: not yet (shipping normal) after 0 s
+[2026-12-16T18:07:07Z] symptom visible: not yet (shipping normal) after 21 s
+[2026-12-16T18:07:27Z] symptom visible: not yet (shipping normal) after 41 s
+[2026-12-16T18:07:48Z] symptom visible: not yet (shipping normal) after 62 s
+[2026-12-16T18:08:08Z] symptom visible: not yet (shipping normal) after 82 s
+[2026-12-16T18:08:29Z] symptom visible: not yet (shipping normal) after 103 s
+[2026-12-16T18:08:49Z] symptom visible: not yet (shipping normal) after 123 s
+[2026-12-16T18:09:10Z] symptom visible: not yet (shipping normal) after 144 s
+[2026-12-16T18:09:30Z] symptom visible: yes (shipping unusual: memory 63.0% of limit vs baseline max 49.88%) after 164 s
+symptom visible; checking it lasts 150 s
+[2026-12-16T18:12:01Z] symptom visible: not yet (shipping normal) after 0 s
+[2026-12-16T18:12:21Z] symptom visible: not yet (shipping normal) after 21 s
+[2026-12-16T18:12:41Z] symptom visible: not yet (shipping normal) after 41 s
+[2026-12-16T18:13:02Z] symptom visible: not yet (shipping normal) after 61 s
+[2026-12-16T18:13:22Z] symptom visible: not yet (shipping normal) after 82 s
+[2026-12-16T18:13:42Z] symptom visible: not yet (shipping normal) after 102 s
+[2026-12-16T18:14:03Z] symptom visible: not yet (shipping normal) after 122 s
+[2026-12-16T18:14:23Z] symptom visible: not yet (shipping normal) after 143 s
+[2026-12-16T18:14:43Z] symptom visible: not yet (shipping normal) after 163 s
+[2026-12-16T18:15:04Z] symptom visible: not yet (shipping normal) after 183 s
+[2026-12-16T18:15:24Z] symptom visible: not yet (shipping normal) after 204 s
+[2026-12-16T18:15:44Z] symptom visible: not yet (shipping normal) after 224 s
+[2026-12-16T18:16:05Z] symptom visible: not yet (shipping normal) after 245 s
+[2026-12-16T18:16:25Z] symptom visible: not yet (shipping normal) after 265 s
+[2026-12-16T18:16:46Z] symptom visible: not yet (shipping normal) after 285 s
+[2026-12-16T18:17:06Z] symptom visible: not yet (shipping normal) after 306 s
+[2026-12-16T18:17:26Z] symptom visible: not yet (shipping normal) after 326 s
+[2026-12-16T18:17:47Z] symptom visible: not yet (shipping normal) after 346 s
+[2026-12-16T18:18:07Z] symptom visible: not yet (shipping normal) after 367 s
+[2026-12-16T18:18:28Z] symptom visible: not yet (shipping normal) after 387 s
+[2026-12-16T18:18:48Z] symptom visible: not yet (shipping normal) after 408 s
+[2026-12-16T18:19:08Z] symptom visible: not yet (shipping normal) after 428 s
+[2026-12-16T18:19:29Z] symptom visible: not yet (shipping normal) after 448 s
+[2026-12-16T18:19:49Z] symptom visible: not yet (shipping normal) after 469 s
+[2026-12-16T18:20:09Z] symptom visible: not yet (shipping normal) after 489 s
+[2026-12-16T18:20:30Z] symptom visible: not yet (shipping normal) after 510 s
+[2026-12-16T18:20:50Z] symptom visible: not yet (shipping normal) after 530 s
+[2026-12-16T18:21:11Z] symptom visible: not yet (shipping normal) after 550 s
+[2026-12-16T18:21:31Z] symptom visible: not yet (shipping normal) after 571 s
+[2026-12-16T18:21:32Z] all services normal: not yet (1 shop services look unusual: {'email': ['restarted 1x in the last 15 min (baseline: 0)']}) after 0 s
+[2026-12-16T18:22:32Z] all services normal: yes (all shop services normal) after 60 s
+{"case": "c13-shipping-slowdown", "result": "unfair: symptom not visible", "symptom": {"visible": false, "detail": "shipping normal", "waited_s": 885}, "calls": null}
