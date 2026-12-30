@@ -151,6 +151,48 @@ CASES: tuple[Case, ...] = (
          symptom_services=("ad",),
          expect_service="ad", expect_actions=("restart_service", "scale_service"),
          difficulty="hard", tags=("cpu", "no-change")),
+
+    # ---- added later, to test a prompt change on incidents it was not written from ----
+    # Defined, with their right answers, before any of them was replayed.
+    Case("c17-recommendation-memory-leak-no-change", "ALERT: frontend error rate is rising",
+         "The recommendation service leaks memory until its container is OOM-killed and "
+         "restarted; nothing in the change log explains it.",
+         flag=("recommendationCacheFailure", "on"),
+         symptom_services=("recommendation",), symptom_timeout_s=12 * 60,
+         restart_after=("recommendation",),
+         expect_service="recommendation", expect_actions=("restart_service", "scale_service"),
+         difficulty="hard", tags=("memory", "no-change")),
+    Case("c18-payment-failure-no-change", "ALERT: checkout error rate is high",
+         "Every charge fails in the payment service with an invalid-token error; nothing in "
+         "the change log explains it.",
+         flag=("paymentFailure", "100%"),
+         symptom_services=("payment", "checkout"),
+         # no change to undo, and a restart may not help: handing it to a person is right too
+         expect_service="payment", expect_actions=("restart_service", "none"),
+         difficulty="hard", tags=("errors", "no-change")),
+    Case("c19-false-alarm-two-changes", "ALERT: recommendation latency is rising",
+         "No fault. The alerting service had a config change an hour earlier and another "
+         "service was deployed 5 minutes earlier; neither changed anything visible.",
+         changes=(Change("recommendation", "recommendation config updated", "config",
+                         minutes_ago=60),
+                  Change("quote", "quote v1.6 deployed", minutes_ago=5)),
+         difficulty="hard", tags=("false-alarm", "decoy-change")),
+
+    # A fault nothing explains, found through an alert about something else.
+    Case("c20-ad-gc-no-change", "ALERT: checkout latency is rising",
+         "The ad service keeps running full garbage collections, which stall its requests; "
+         "nothing in the change log explains it.",
+         flag=("adManualGc", "on"),
+         symptom_services=("ad",),
+         expect_service="ad", expect_actions=("restart_service", "scale_service"),
+         difficulty="hard", tags=("cpu", "no-change")),
+    Case("c21-cart-failure-no-change", "ALERT: frontend latency is rising",
+         "Some of the cart service's requests fail with errors of its own; nothing in the "
+         "change log explains it.",
+         flag=("cartFailure", "100%"),
+         symptom_services=("cart",),
+         expect_service="cart", expect_actions=("restart_service", "none"),
+         difficulty="hard", tags=("errors", "partial", "no-change")),
 )
 
 BY_ID = {c.id: c for c in CASES}

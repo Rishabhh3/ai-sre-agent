@@ -145,6 +145,19 @@ def test_grade_no_change_case_wants_a_service_action_on_the_service():
     assert grade(c, state("ad", action="restart_service", target="cart"), None)["wrong_fix"]
 
 
+def test_no_fix_is_right_only_where_the_case_accepts_it():
+    cases = {c.id: c for c in CASES}
+    none = {"action": "none", "target": ""}
+    pay = {"finding": {"service": "payment", "likely_cause": "charges fail"}, "proposed_action": none}
+    assert grade(cases["c18-payment-failure-no-change"], pay, None)["passed"]
+    assert not grade(cases["c06-payment-failure"], pay, 7)["passed"]
+    ad = {"finding": {"service": "ad", "likely_cause": "cpu"}, "proposed_action": none}
+    result = grade(cases["c16-ad-high-cpu-no-change"], ad, None)
+    assert not result["passed"] and not result["wrong_fix"]
+    rollback = pay | {"proposed_action": {"action": "rollback_change", "target": "5"}}
+    assert grade(cases["c18-payment-failure-no-change"], rollback, None)["wrong_fix"]
+
+
 def test_grade_false_alarm():
     c = CASE["c01-false-alarm"]
     assert grade(c, state("none", "NO PROBLEM FOUND", "none", ""), None)["passed"]
