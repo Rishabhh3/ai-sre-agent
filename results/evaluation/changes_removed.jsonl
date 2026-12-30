@@ -43,3 +43,5 @@
 {"id": "392", "changed_at": "2026-12-16 17:54:46.770930+00:00", "service": "email", "kind": "deploy", "description": "email service v1.4 deployed", "changed_by": "deploy-bot", "hidden_ref": "emailMemoryLeak"}
 {"id": "393", "changed_at": "2026-12-16 18:06:45.534562+00:00", "service": "shipping", "kind": "deploy", "description": "shipping v3.1 deployed", "changed_by": "deploy-bot", "hidden_ref": "intlShippingSlowdown"}
 {"id": "394", "changed_at": "2026-12-21 17:11:10.199248+00:00", "service": "product-catalog", "kind": "deploy", "description": "product-catalog v3.2 deployed", "changed_by": "deploy-bot", "hidden_ref": "productCatalogFailure"}
+{"id": "37", "changed_at": "2026-12-30 14:25:53.466137+00:00", "service": "recommendation", "kind": "deploy", "description": "recommendation v2.4 deployed", "changed_by": "deploy-bot", "hidden_ref": "recommendationCacheFailure"}
+{"id": "38", "changed_at": "2026-12-30 14:31:38.423099+00:00", "service": "recommendation", "kind": "rollback", "description": "rolled back change 37: recommendation v2.4 deployed", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
