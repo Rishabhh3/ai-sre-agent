@@ -25,7 +25,8 @@ NEEDS_CONTAINER = {"disk_usage", "container_config", "network_settings", "recent
 TIMEOUT_S = 10
 MAX_LINES = 60
 MAX_CHARS = 3000
-LOG_LINES = 50
+LOG_MINUTES = 20   # recent_output reads this window ...
+LOG_LINES = 1000   # ... up to this many lines, then collapses repeats
 
 # Only names like "product-catalog": checked before anything runs (belt and braces;
 # the name must also be in the shop's container list).
@@ -107,9 +108,40 @@ def _container_config(container: str) -> list[str]:
     ]
 
 
+DOCKER_TS = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z\s")
+VARYING = re.compile(r"\b[0-9a-f]{8,}\b|\d+", re.IGNORECASE)  # ids, pids, times, counts
+
+
+def _template(text: str) -> str:
+    return VARYING.sub("#", text)
+
+
+def collapse_repeats(lines: list[str]) -> tuple[list[str], int]:
+    """Lines that differ only in numbers and ids (timestamps, pids, trace ids) become one
+    line: the newest instance, with how often and since when it was logged. Kept in the
+    order of each line's newest instance, so the newest lines stay last.
+    Returns (lines, how many repeats were folded)."""
+    groups: dict[str, dict] = {}
+    for i, line in enumerate(lines):
+        m = DOCKER_TS.match(line)
+        ts, text = (m.group(1), line[m.end():]) if m else ("", line)
+        g = groups.setdefault(_template(text), {"count": 0, "first": ts})
+        g.update(count=g["count"] + 1, last=ts, text=text, newest=i)
+    out = []
+    for g in sorted(groups.values(), key=lambda g: g["newest"]):
+        stamp = f"{g['last']}Z " if g["last"] else ""
+        if g["count"] > 1:
+            since = f" since {g['first'][11:]}Z" if g["first"] else ""
+            out.append(f"{stamp}[x{g['count']}{since}] {g['text']}")
+        else:
+            out.append(f"{stamp}{g['text']}")
+    return out, len(lines) - len(out)
+
+
 def _recent_output(container: str) -> list[str]:
     # -t puts timestamps on stdout and stderr lines so the two streams can be merged in order
-    out = _run(["docker", "logs", "--tail", str(LOG_LINES), "-t", container])
+    out = _run(["docker", "logs", "--since", f"{LOG_MINUTES}m", "--tail", str(LOG_LINES), "-t",
+                container])
     return sorted(out.splitlines())
 
 
@@ -178,8 +210,18 @@ def _run_checked(command: str, raw_name: str) -> dict:
 
     # Lines about the flag system are dropped, not shown as [redacted].
     lines = [line for line in lines if not FLAG_TEXT.search(line)]
+    notes = []
+    if command == "recent_output":
+        total = len(lines)
+        lines, folded = collapse_repeats(lines)
+        notes.append(f"last {LOG_MINUTES} min: {total} lines"
+                     + (f", {folded} repeats folded into [xN] lines" if folded else ""))
+        if total >= LOG_LINES:
+            notes.append(f"only the newest {LOG_LINES} lines were read")
     lines, note = _truncate(lines, keep_end=command == "recent_output")
-    out = {"command": command, "container": name or None, "output": lines or ["(no output)"]}
     if note:
-        out["note"] = note
+        notes.append(note)
+    out = {"command": command, "container": name or None, "output": lines or ["(no output)"]}
+    if notes:
+        out["note"] = "; ".join(notes)
     return scrub(out)
