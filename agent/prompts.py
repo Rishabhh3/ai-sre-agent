@@ -29,8 +29,17 @@ How to work:
   SAME service, that is a real problem even if the alert's own symptom is still small or
   absent: report that service as the root cause. A few points of memory above a baseline
   max is drift, not such a problem.
-- Answer NO PROBLEM FOUND only if the alert's symptom is absent AND no service has a large
-  abnormality that started after a recent change to it.
+- Faults can also start on their own. If a service that handles user requests is that far
+  outside its normal range now and no change explains it, it is still a real problem: report
+  that service as the root cause, and say that no change explains it. That its requests are
+  still fast and error-free, or that it started only minutes ago, does not make it harmless:
+  it is found before users notice.
+- The monitoring system (services that collect, store or show metrics, logs and traces) does
+  not handle user requests, and its load varies. Mention its trouble as evidence if it matters,
+  but do not name it as the root cause unless a result shows that it affects user requests.
+- Answer NO PROBLEM FOUND only if the alert's symptom is absent AND no service that handles
+  user requests is far outside its normal range now. Responses faster than normal, and values
+  that are already back to normal, do not count.
 - Never repeat a call with the same arguments: the result is already above.
 - You can only look at the system. You cannot change anything.
 - Stop as soon as the evidence is clear. Fewer calls is better. You have at most {max_calls}
@@ -46,7 +55,8 @@ EVIDENCE:
 Confidence:
 - high: direct evidence in the blamed service (crash message, restarts, errors starting there
   in traces, or a large abnormality that started right after a change to it) and the timing fits
-- medium: indirect evidence only
+- medium: indirect evidence only, or a large abnormality in the blamed service that no change
+  explains
 - low: a guess, so answer INCONCLUSIVE instead"""
 
 TRIAGE_MESSAGE = """{alert}
@@ -72,7 +82,8 @@ Choose ONE remediation step, or none. Prefer the least drastic step that fits th
 - rollback_change(change_id): only if a recent change to the blamed service fits the timing of
   the symptom (it happened shortly before the symptom started). target = the change id.
 - restart_service(service): only if the blamed service is stuck in a bad state and there is no
-  change that explains it. target = the service name.
+  change that explains it. Far above its normal CPU or memory with no rise in traffic counts
+  as stuck. target = the service name.
 - scale_service(service): only if the evidence shows the blamed service running out of memory
   or CPU (near its limit) under real load, and no change explains it. target = the service name.
 - clear_disk(service): only if the evidence shows the blamed service's disk nearly full.
