@@ -43,7 +43,7 @@ Generated from the compiled graph with `get_graph().draw_mermaid()`. Dotted edge
 | Tool | What it does | Guard rails |
 |---|---|---|
 | `rollback_change(change_id)` | Undoes a recorded change. For a fault change, turns its hidden flag off. | Only changes in the change log. The result never names the flag. |
-| `restart_service(service)` | `docker restart` | Shop services only, never `flagd`/`flagd-ui`. Cooldown applies. |
+| `restart_service(service)` | `docker restart` | Only containers of the demo's Compose project (`OTEL_DEMO_PROJECT`), checked when the action runs, after approval. Never `flagd`/`flagd-ui`. Cooldown applies. |
 | `scale_service(service, factor=2)` | Raises the container's memory limit (and CPU limit, if it has one) in place with `docker update` | Factor above 1 and at most 2. Capped by `SCALE_MAX_MEMORY_MB` / `SCALE_MAX_CPUS`. Cooldown applies. |
 | `clear_disk(service)` | Deletes regular files older than 10 min in `/tmp` and `/var/tmp` inside the container | Nothing else is touched. Images without `du`/`find` say so instead of failing. Cooldown applies. |
 

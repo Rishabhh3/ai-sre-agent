@@ -9,8 +9,9 @@ from pathlib import Path
 
 import httpx
 
-from tools.config import HIDDEN
+from tools.config import PROJECT
 from tools.prometheus import instant_query
+from tools.shop_containers import DockerUnavailable, shop_containers
 
 BASELINE_FILE = Path("baseline/baseline.json")
 SERVER = 'span_kind="SPAN_KIND_SERVER", span_name!~".*(flagservice|flagd|grafana|jaeger).*"'
@@ -57,12 +58,14 @@ def _queries(w: str) -> dict[str, tuple[str, str]]:
     }
 
 
-def _health_problems(w: str, window_minutes: int, at: float | None = None) -> list[str]:
+def _health_problems(
+    w: str, window_minutes: int, shop: set[str], at: float | None = None
+) -> list[str]:
     problems = []
     restarts = instant_query(
         f"max by (container_name)(resets(container_uptime_seconds[{w}]))", at=at
     )
-    restarted = sorted(n for n, v in restarts.items() if v > 0 and n not in HIDDEN)
+    restarted = sorted(n for n, v in restarts.items() if v > 0 and n in shop)
     if restarted:
         problems.append(f"restarts in window: {', '.join(restarted)}")
 
@@ -118,14 +121,23 @@ def capture_baseline(
     """Measure the `window_minutes` ending now, or ending at `at` (a past healthy window)."""
     w = f"{window_minutes}m"
     ts = at.timestamp() if at else None
-    problems = _health_problems(w, window_minutes, ts)
+    # Prometheus has every container on this machine; keep only the shop's. Not even --force
+    # skips this: without the list, other people's containers would end up in the baseline.
+    try:
+        shop = set(shop_containers())
+    except DockerUnavailable as e:
+        raise SystemExit(f"Not saving baseline: {e}") from None
+    if not shop:
+        raise SystemExit(f"Not saving baseline: no containers in Compose project '{PROJECT}' "
+                         "(setting OTEL_DEMO_PROJECT)")
+    problems = _health_problems(w, window_minutes, shop, ts)
     if problems and not force:
         raise SystemExit("Not saving baseline: " + "; ".join(problems))
 
     services: dict[str, dict] = {}
     for field, (label, query) in _queries(w).items():
         for name, value in instant_query(query, label=label, at=ts).items():
-            if name not in HIDDEN and math.isfinite(value):
+            if name in shop and math.isfinite(value):
                 services.setdefault(name, {})[field] = round(value, 2)
     for row in services.values():
         if "req_per_s" in row:

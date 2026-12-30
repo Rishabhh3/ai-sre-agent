@@ -19,6 +19,8 @@ from langchain_groq import ChatGroq
 from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 
+from tools.config import PROJECT
+
 load_dotenv()
 
 
@@ -30,10 +32,12 @@ class Finding(BaseModel):
     evidence: list[str] = Field(description="Facts copied from tool results")
 
 
-# Start our MCP server the same way that worked in the Inspector.
+# Start our MCP server the same way that worked in the Inspector. The MCP client passes on
+# only a few basic variables (PATH, HOME...), so the project setting is handed over explicitly.
 SERVERS = {
     "mcpServers": {
-        "sre": {"command": "uv", "args": ["run", "python", "-m", "tools.server"]},
+        "sre": {"command": "uv", "args": ["run", "python", "-m", "tools.server"],
+                "env": {"OTEL_DEMO_PROJECT": PROJECT}},
     }
 }
 

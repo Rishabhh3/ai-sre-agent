@@ -1,17 +1,24 @@
+import subprocess
+
 from tools import service_health as sh
+from tools import shop_containers
 
 OK = {"Status": "running", "OOMKilled": False, "StartedAt": "2026-12-15T08:41:16.5Z"}
 
 
 def fake_docker(*args):
-    if args[0] == "ps":
-        return [{"Names": n} for n in ("cart", "checkout", "recommendation", "flagd")]
     if args[0] == "inspect":
         return [
             {"Name": "/cart", "State": OK, "RestartCount": 0},
             {"Name": "/checkout", "State": OK, "RestartCount": 0},
             {"Name": "/recommendation", "State": OK, "RestartCount": 2},
         ]
+
+
+def fake_ps(argv, **kwargs):
+    assert argv[:3] == ["docker", "ps", "-a"]
+    names = ("cart", "checkout", "recommendation", "flagd")
+    return subprocess.CompletedProcess(argv, 0, "".join(f"{n}\tUp 5 hours\n" for n in names), "")
 
 
 def fake_prom(query):
@@ -40,6 +47,7 @@ BASELINE = {
 
 def run(monkeypatch, baseline=BASELINE, prom=fake_prom):
     monkeypatch.setattr(sh, "_docker", fake_docker)
+    monkeypatch.setattr(shop_containers.subprocess, "run", fake_ps)
     monkeypatch.setattr(sh, "instant_query", prom)
     monkeypatch.setattr(sh, "_container_logs", fake_logs)
     monkeypatch.setattr(sh, "_load_normal", lambda: baseline)

@@ -9,8 +9,8 @@ import re
 import subprocess
 
 from tools.baseline import load_baseline
-from tools.config import HIDDEN, PROJECT
 from tools.prometheus import instant_query
+from tools.shop_containers import shop_containers
 
 CRASH_WORDS = re.compile(
     r"OutOfMemoryError|Exception|panic|fatal|Killed|Terminating|ERROR", re.IGNORECASE
@@ -170,9 +170,8 @@ def _summary(n_unusual: int, names: list[str], baseline: dict) -> str:
 
 
 def shop_services() -> list[str]:
-    """Names of the shop's containers (the flag system is hidden)."""
-    ps = _docker("ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}")
-    return sorted(c["Names"] for c in ps if c["Names"] not in HIDDEN)
+    """Names of the shop's containers (other projects and the flag system are left out)."""
+    return list(shop_containers())
 
 
 def resolve_service(service: str | None) -> tuple[str, dict | None]:
