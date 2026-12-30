@@ -165,6 +165,24 @@ def limit_reached(state: State, s: Settings, now: datetime | None = None) -> str
     return None
 
 
+def calls_made(state: State) -> int:
+    """Tool calls the investigation has run (triage and refused calls do not count)."""
+    return sum(1 for r in state.get("tool_history") or []
+               if r["phase"] == "investigate" and not r["outcome"].startswith("refused"))
+
+
+def last_step_reason(state: State, s: Settings) -> str | None:
+    """Why the coming LLM step has to be the conclusion, or None. Without this the agent is
+    cut off with its answer ready: it cannot see the token count, and its last allowed tool
+    call would end the run before it could use the result."""
+    if calls_made(state) >= s.max_tool_calls:
+        return f"all {s.max_tool_calls} tool calls are used"
+    last = next((m for m in reversed(state.get("messages") or []) if isinstance(m, AIMessage)), None)
+    if last is not None and state.get("tokens", 0) + tokens_of(last) >= s.token_budget:
+        return "the token budget has no room for another step after this one"
+    return None
+
+
 # ---------- triage ----------
 
 async def triage(state: State, tools: Toolbox, s: Settings) -> dict:
@@ -223,6 +241,9 @@ async def investigate(state: State, llm, tools: Toolbox, s: Settings) -> dict:
     update: dict = {"steps": state.get("steps", 0) + 1, "counters": counters}
     context = build_context(state["messages"], state.get("hypotheses") or [],
                             state.get("tool_history") or [], s.max_tool_calls, s.keep_rounds)
+    last_step = last_step_reason(state, s)
+    if last_step:
+        context.append(HumanMessage(prompts.LAST_STEP.format(why=last_step)))
     try:
         ai = await call_llm(lambda: bound.ainvoke(context), on_retry, s.sleep,
                             on_transient=on_transient)
@@ -298,7 +319,7 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
     hypotheses = [dict(h, evidence=list(h["evidence"])) for h in state.get("hypotheses") or []]
     seen = {call_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok"}
     looked = Counter(near_key(r["tool"], r["args"]) for r in history if r["outcome"] == "ok")
-    made = sum(1 for r in history if r["phase"] == "investigate" and not r["outcome"].startswith("refused"))
+    made = calls_made(state)
     made_before, asked = made, 0
     earlier = earlier_results(state, tools)
     replies = []
@@ -364,7 +385,9 @@ async def act(state: State, tools: Toolbox, s: Settings) -> dict:
     idle = state.get("idle_rounds", 0) + 1 if asked and made == made_before else 0
     update = {"messages": replies, "tool_history": history, "hypotheses": hypotheses,
               "counters": counters, "idle_rounds": idle}
-    if made >= s.max_tool_calls:
+    # The round that makes the last allowed call still gets a step to conclude from it. Asking
+    # for more after that ends the run.
+    if asked and made_before >= s.max_tool_calls:
         update["stop_reason"] = f"tool-call limit reached ({s.max_tool_calls})"
     elif idle >= s.max_repeats:
         update["stop_reason"] = (f"stopped: the agent kept asking for calls it had already made "

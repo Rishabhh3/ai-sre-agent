@@ -61,6 +61,10 @@ Triage, collected before you started (these calls count as made):
 
 NUDGE = "Continue the investigation: call your next tool, or say DONE if the evidence is clear."
 
+LAST_STEP = """This is your last step: {why}. Do not call a tool; it would not be run.
+Give your conclusion now in the format you were given, using only the results above. If they do
+not show a clear cause, answer INCONCLUSIVE."""
+
 INVALID_CALL = ("Your last reply was rejected by the API: {error}. Use only the tools listed, "
                 "with their exact names and arguments.")
 

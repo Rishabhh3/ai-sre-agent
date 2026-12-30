@@ -289,12 +289,53 @@ def test_tool_call_limit():
         state = apply(state, {"messages": [ai_call("query_metrics", f"guess {i}", f"c{i}",
                                                    service=f"svc-{i}")]})
         state = apply(state, run(g.act(state, tools.toolbox, settings())))
-    assert state["stop_reason"] == "tool-call limit reached (12)"
-    assert g.after_act(state) == "conclude"
+    assert not state.get("stop_reason")  # the last allowed call still gets a step to conclude from
+    assert g.after_act(state) == "investigate"
     state = apply(state, {"messages": [ai_call("get_traces", "one more", "c99", service="svc-a")]})
     update = run(g.act(state, tools.toolbox, settings()))
     assert update["messages"][0].content.startswith("Refused: tool-call limit (12) reached")
+    assert update["stop_reason"] == "tool-call limit reached (12)"
+    assert g.after_act(apply(state, update)) == "conclude"
     assert len(tools.calls) == 2 + 12
+
+
+def test_agent_can_conclude_after_its_last_allowed_call():
+    tools = FakeTools()
+    s = settings(max_tool_calls=1)
+    llm = FakeLLM([ai_call("query_metrics", "guess", "c1", service="svc-a"),
+                   ai_text("LIKELY CAUSE: svc-a is broken")])
+    state = triaged(tools)
+    state = apply(state, run(g.investigate(state, llm, tools.toolbox, s)))
+    state = apply(state, run(g.act(state, tools.toolbox, s)))
+    state = apply(state, run(g.investigate(state, llm, tools.toolbox, s)))
+    assert state["stop_reason"] == "agent finished"
+    assert "last step" not in str(llm.seen[0][-1].content)
+    assert "last step: all 1 tool calls are used" in llm.seen[1][-1].content
+    # the notice is for that step only, it is not kept in the history
+    assert not any("last step" in str(m.content) for m in state["messages"])
+
+
+def test_noting_a_hypothesis_after_the_last_call_does_not_end_the_run():
+    tools = FakeTools()
+    s = settings(max_tool_calls=1)
+    state = triaged(tools)
+    state = apply(state, {"messages": [ai_call("query_metrics", "guess", "c1", service="svc-a")]})
+    state = apply(state, run(g.act(state, tools.toolbox, s)))
+    state = apply(state, {"messages": [ai_call("update_hypothesis", None, "c2", text="guess",
+                                               status="confirmed", evidence="errors")]})
+    assert not run(g.act(state, tools.toolbox, s)).get("stop_reason")
+
+
+def test_last_step_is_announced_before_the_token_budget_runs_out():
+    tools = FakeTools()
+    s = settings(token_budget=5000)
+    state = triaged(tools)
+    state = apply(state, {"messages": [ai_call("query_metrics", "guess", "c1", service="svc-a")]})
+    # the last step used 100 tokens
+    assert g.last_step_reason(state | {"tokens": 4899}, s) is None
+    assert "token budget" in g.last_step_reason(state | {"tokens": 4900}, s)
+    # the hard stop is unchanged
+    assert g.limit_reached({"tokens": 5000}, s) == "token budget reached (5000 of 5000)"
 
 
 def test_update_hypothesis_is_free_and_tracks_status_and_evidence():
