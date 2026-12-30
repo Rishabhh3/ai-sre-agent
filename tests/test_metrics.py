@@ -106,6 +106,44 @@ def test_onset_time(prom):
     assert m["min"] == 1.5 and m["max"] == 40.0
 
 
+def test_current_problem_is_dated_apart_from_an_earlier_blip(prom):
+    prom["cpu"] = [1.5] * 3 + [40.0] * 2 + [1.5] * 20 + [60.0] * 6
+    m = mt.query_metrics("recommendation", "cpu")["metrics"]["cpu"]
+    assert m["first_abnormal_at"] == iso(3)
+    assert m["current_since"] == iso(25) + " (earlier abnormal points were a separate episode)"
+    assert m["abnormal_for"] == "8 of 30 min"
+
+
+def test_unusually_low_values_do_not_date_a_high_one(prom):
+    prom["request_rate"] = [0.85] * N
+    prom["latency_p95"] = [50.0] * 5 + [165.0] * 6 + [50.0] * 14 + [900.0] * 6
+    m = mt.query_metrics("recommendation", "latency_p95")["metrics"]["latency_p95"]
+    assert m["first_abnormal_at"].startswith(iso(0))
+    assert m["current_since"].startswith(iso(25))
+
+
+def test_straight_from_low_to_high_is_two_episodes(prom):
+    prom["request_rate"] = [0.85] * N
+    prom["latency_p95"] = [165.0] * 20 + [50.0] * 3 + [900.0] * 8
+    m = mt.query_metrics("recommendation", "latency_p95")["metrics"]["latency_p95"]
+    assert m["first_abnormal_at"] == iso(20)
+    assert m["current_since"].startswith(iso(23))
+
+
+def test_short_dips_belong_to_the_same_problem(prom):
+    # a crash loop: normal for 4 minutes after each restart, never recovered
+    prom["memory"] = [38.0] * 9 + ([90.0] * 3 + [38.0] * 4) * 3 + [90.0]
+    m = mt.query_metrics("recommendation", "memory")["metrics"]["memory"]
+    assert m["first_abnormal_at"] == iso(9)
+    assert "current_since" not in m
+
+
+def test_missing_and_unjudged_points_are_not_a_recovery():
+    points = [(0, "ABOVE")] + [(i * 60, "LOW_TRAFFIC") for i in range(1, 10)] + [(1800, "ABOVE")]
+    assert mt._current_since(points, 60) == 0
+    assert mt._current_since(points + [(1860, None)], 60) is None  # normal now
+
+
 def test_low_cpu_at_twice_baseline_is_normal(prom):
     # checkout's real numbers: 7.5% of a core vs a 3.65% baseline is 2x, but tiny
     BASELINE["services"]["checkout"] = {"cpu_pct_avg": 3.65, "cpu_pct_min": 3.0, "cpu_pct_max": 4.51}
@@ -357,3 +395,10 @@ def test_mcp_tool_without_service_gives_the_overview(prom):
     prom["by"] = _healthy_by()
     result = _call_tool({})
     assert result["summary"] == "all 2 services with a baseline look normal"
+
+
+def test_overview_says_when_the_current_problem_began(prom):
+    prom["by"] = {"cpu": {"recommendation": [1.5] * 3 + [40.0] * 2 + [1.5] * 20 + [60.0] * 6}}
+    line = next(x for x in mt.query_metrics()["abnormal"] if x.startswith("recommendation cpu"))
+    assert line.endswith(f"first at {iso(3)[11:]} (a separate episode); "
+                         f"the current one began {iso(25)[11:]}")
