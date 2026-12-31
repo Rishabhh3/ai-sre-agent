@@ -1,0 +1,123 @@
+# c20-ad-gc-no-change | deepseek-v4-pro-think-off | repeat 2 | 2026-12-30T18:27:45Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: checkout latency is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"ad","reasons":["cpu 37.1% of one core (high) vs baseline avg 1.23% (30.2x)"],"cpu_pct_of_core":{"now":37.1,"now_in_words":"37.1% of one core (high)","baseline_avg":1.23,"baseline_max":1.55},"mem_pct_of_limit":{"now":88.1,"baseline_avg":70.17,"baseline_max":72.77}}],"normal":["astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":0,"changes":[]}
+--- agent ---
+I'll start by confirming the alert's symptom and getting an overview of abnormal metrics across services.
+>>> query_metrics({"hypothesis": "Checkout latency is actually rising above its normal range.", "service": "checkout", "metric": "latency_p95"})
+>>> query_metrics({"hypothesis": "Some service is abnormal and could explain checkout latency."})
+<<< query_metrics
+{"service":"checkout","window":"2026-12-30T17:45Z to 2026-12-30T18:15Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-30T14:15:26Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":38.4,"min":36.2,"max":51.7,"trend":"flat","baseline":39.0,"normal_range":[16.0,43.9],"verdict":"normal"}}}
+<<< query_metrics
+{"summary":"5 abnormal metric(s) in 4 of 23 services: ad, frontend, frontend-proxy, recommendation","window":"2026-12-30T17:45Z to 2026-12-30T18:15Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-30T14:15:26Z","abnormal":["ad latency_p95: now 2260.0 ms (server p95), normal 1.9-3.66: ABOVE NORMAL (1148.5x baseline), rising; abnormal for 3 of 30 min, first at 18:13Z","ad cpu: now 35.2 % of one core, normal 1.12-1.55: ABOVE NORMAL (28.6x baseline), rising; abnormal for 3 of 30 min, first at 18:13Z","frontend error_rate: now 0.0 % of requests, normal 0-0.19: normal now; was abnormal for 4 of 30 min, first at 17:49Z","frontend-proxy latency_p95: now 44.6 ms (server p95), normal 41-43.3: normal now; was abnormal for 3 of 30 min, first at 17:50Z","recommendation latency_p95: now 38.2 ms (server p95), normal 27.2-41.1: normal now; was abnormal for 6 of 30 min, first at 17:47Z"],"normal":["astronomy-db","cart","checkout","currency","email","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","shipping","telemetry-docs","valkey-cart"]}
+--- agent ---
+Checkout latency is normal (38.4ms vs baseline 39ms). The alert's symptom is absent. But the `ad` service is dramatically abnormal: latency 1148x baseline and CPU 28.6x baseline, both rising, starting at 18:13Z. Let me investigate the ad service.
+>>> update_hypothesis({"text": "Checkout latency is actually rising above its normal range.", "status": "rejected", "evidence": "checkout latency_p95 now 38.4ms vs baseline 39.0ms, verdict normal."})
+>>> get_traces({"hypothesis": "The ad service's latency spike is caused by errors or slow operations starting inside ad.", "service": "ad", "kind": "errors"})
+>>> get_traces({"hypothesis": "The ad service's latency spike is caused by slow operations inside ad.", "service": "ad", "kind": "slow"})
+<<< update_hypothesis
+noted: [rejected] Checkout latency is actually rising above its normal range.
+<<< get_traces
+{"service":"ad","kind":"errors","window":"2026-12-30T17:59:32Z to 2026-12-30T18:14:32Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 300 (0%)","recent_sample_since":"2026-12-30T18:01:39Z","summary":"no failed traces in the last 15 min","noise_excluded":"none"}
+<<< get_traces
+{"service":"ad","kind":"slow","window":"2026-12-30T17:59:32Z to 2026-12-30T18:14:32Z (15 min, ending 60 s ago so traces are complete)","summary":"the 20 slowest of 300 sampled traces through ad","operations":[{"operation":"oteldemo.AdService/GetAds","traces":20,"avg_ms":1721.9,"max_ms":3247.4,"recent_p95_ms":1442.2,"baseline_p95_ms":2.0,"over_baseline_p95":"20 of these 20 traces","verdict":"SLOWER THAN NORMAL: recent p95 1442 ms is 721.1x the baseline p95 (2 ms)","time_by_service":{"ad":"1721.9 ms (100%), baseline p95 1.7 ms (SLOWER THAN NORMAL)"}}],"note":"each operation is judged by its recent p95 against the baseline p95 of the same operation (not the average: the slowest traces are always above average). time_by_service is self-time (a span's time minus its children's) per trace, with each service's share of all work; parallel calls add up, so it can exceed avg_ms","noise_excluded":"none"}
+--- agent ---
+The ad service's GetAds operation is 721x slower than baseline, with all time spent inside ad itself (100% self-time). No errors. This is a real problem in the ad service. Let me check the ad service's recent output and memory to understand what's happening.
+>>> run_safe_command({"command": "recent_output", "container": "ad", "hypothesis": "The ad service is crashing or logging errors that explain its latency spike."})
+>>> query_metrics({"hypothesis": "The ad service's memory is climbing toward its limit, explaining the slowdown.", "service": "ad", "metric": "memory"})
+<<< run_safe_command
+{"command":"recent_output","container":"ad","output":["2026-12-30T18:12:41Z [x9 since 17:58:51Z] 2026-12-30 18:12:41 - oteldemo.AdService - Served 3 ads for context keys [accessories] in 1446 ms trace_id=6467bafa572663b8d05ca1528bf6f1fc span_id=b00033faab7179f4 trace_flags=01 ","2026-12-30T18:12:53Z [x10 since 17:56:00Z] 2026-12-30 18:12:53 - oteldemo.AdService - Served 1 ads for context keys [assembly] in 1425 ms trace_id=29c800e259f0b1e0737388217922dc08 span_id=60aaafb07a154577 trace_flags=01 ","2026-12-30T18:14:01Z [x9 since 17:58:13Z] 2026-12-30 18:14:01 - oteldemo.AdService - Served 1 ads for context keys [telescopes] in 2877 ms trace_id=da0feb9bca6a9c4d1d5713078c09787b span_id=c61f4205d7ccfe15 trace_flags=01 ","2026-12-30T18:14:56Z [x10 since 17:56:39Z] 2026-12-30 18:14:56 - oteldemo.AdService - Served 2 random ads in 1150 ms trace_id=27f71c65fed75f9905730084e725038d span_id=3862eb57100a0caf trace_flags=01 ","2026-12-30T18:15:05Z [x15 since 17:56:25Z] 2026-12-30 18:15:05 - oteldemo.AdService - Served 2 random ads for unmatched context keys [books] in 1333 ms trace_id=7376d389b111d2f3ed2a72391474318d span_id=f0c5482878c13ebf trace_flags=01 ","2026-12-30T18:15:12Z [x11 since 17:58:19Z] 2026-12-30 18:15:12 - oteldemo.AdService - Served 1 ads for context keys [travel] in 1199 ms trace_id=fd26cb96300f9a6662e4a81da0ab3080 span_id=4814a881d17ee6ba trace_flags=01 ","2026-12-30T18:15:45Z [x60 since 18:11:22Z] 2026-12-30 18:15:45 - oteldemo.problempattern.GarbageCollectionTrigger - Triggering a manual garbage collection, next one in 10 seconds. trace_id=85903f32e89c00a224122a48d8341a97 span_id=b340d96e55d13aa2 trace_flags=01 ","2026-12-30T18:15:45Z [x60 since 18:11:22Z] 2026-12-30 18:15:45 - oteldemo.problempattern.GarbageCollectionTrigger - Manual GC heap used before=102 MB after=102 MB pause_ms=121 trace_id=85903f32e89c00a224122a48d8341a97 span_id=b340d96e55d13aa2 trace_flags=01 ","2026-12-30T18:15:46Z [x60 since 18:11:25Z] 2026-12-30 18:15:46 - oteldemo.problempattern.GarbageCollectionTrigger - The artificially triggered GCs took: 1037 ms trace_id=85903f32e89c00a224122a48d8341a97 span_id=b340d96e55d13aa2 trace_flags=01 ","2026-12-30T18:15:46Z [x293 since 17:55:48Z] 2026-12-30 18:15:46 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 1160 ms trace_id=85903f32e89c00a224122a48d8341a97 span_id=b340d96e55d13aa2 trace_flags=01 "],"note":"last 20 min: 537 lines, 527 repeats folded into [xN] lines"}
+<<< query_metrics
+{"service":"ad","window":"2026-12-30T17:45Z to 2026-12-30T18:15Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-30T14:15:26Z","metrics":{"memory":{"unit":"% of memory limit","now":88.6,"min":70.4,"max":88.6,"trend":"flat","baseline":70.2,"normal_range":[67.5,72.8],"verdict":"normal"}}}
+--- agent ---
+Found it. The ad service logs show a `GarbageCollectionTrigger` problem pattern: "Triggering a manual garbage collection, next one in 10 seconds" and "The artificially triggered GCs took: 1037 ms". This is a deliberate problem pattern causing GC pauses that slow down every request (each "Served N ads" takes 1100-2900ms).
+
+The memory is at 88.6% (above baseline max 72.8%), and the GC trigger is running every 10 seconds, causing ~1s pauses. This started around 18:11-18:13Z, matching the latency/CPU spike.
+>>> update_hypothesis({"hypothesis": "The ad service's latency spike is caused by slow operations inside ad.", "status": "confirmed", "evidence": "GetAds recent p95 1442ms is 721x baseline p95 (2ms), 100% self-time in ad."})
+>>> update_hypothesis({"hypothesis": "The ad service is crashing or logging errors that explain its latency spike.", "status": "confirmed", "evidence": "ad logs show GarbageCollectionTrigger: \"Triggering a manual garbage collection, next one in 10 seconds\" and \"The artificially triggered GCs took: 1037 ms\"."})
+<<< update_hypothesis
+noted: [confirmed] 
+<<< update_hypothesis
+noted: [confirmed] 
+--- agent ---
+LIKELY CAUSE: The ad service is running a deliberate "GarbageCollectionTrigger" problem pattern that triggers a manual garbage collection every 10 seconds, causing ~1s GC pauses that slow every GetAds request to ~1.4s (721x baseline).
+
+SERVICE: ad
+
+CONFIDENCE: high
+
+EVIDENCE:
+- ad latency_p95 now 2260ms vs normal 1.9-3.66ms (1148.5x baseline), rising, first abnormal at 18:13Z.
+- ad cpu now 35.2% vs normal 1.12-1.55% (28.6x baseline), rising, first abnormal at 18:13Z.
+- GetAds recent p95 1442ms is 721x baseline p95 (2ms), 100% self-time in ad; no failed traces.
+- ad logs: "GarbageCollectionTrigger - Triggering a manual garbage collection, next one in 10 seconds" and "The artificially triggered GCs took: 1037 ms".
+- ad memory now 88.6% vs baseline max 72.8%.
+- checkout latency_p95 is normal (38.4ms vs baseline 39.0ms) — the alert's symptom is absent; the real problem is in ad.
+=== FINDING ===
+{
+  "likely_cause": "The ad service is running a deliberate GarbageCollectionTrigger problem pattern that triggers a manual garbage collection every 10 seconds, causing ~1s GC pauses that slow every GetAds request to ~1.4s (721x baseline).",
+  "service": "ad",
+  "confidence": "high",
+  "evidence": [
+    "ad latency_p95 now 2260ms vs normal 1.9-3.66ms (1148.5x baseline), rising, first abnormal at 18:13Z",
+    "ad cpu now 35.2% vs normal 1.12-1.55% (28.6x baseline), rising, first abnormal at 18:13Z",
+    "GetAds recent p95 1442ms is 721x baseline p95 (2ms), 100% self-time in ad; no failed traces",
+    "ad logs: GarbageCollectionTrigger - 'Triggering a manual garbage collection, next one in 10 seconds' and 'The artificially triggered GCs took: 1037 ms'",
+    "ad memory now 88.6% vs baseline max 72.8%",
+    "checkout latency_p95 is normal (38.4ms vs baseline 39.0ms) - the alert's symptom is absent; the real problem is in ad"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "restart_service",
+  "target": "ad",
+  "reason": "The ad service is stuck in a bad state from a deliberate GarbageCollectionTrigger pattern (manual GC every 10s causing ~1s pauses), with no recent change explaining it, so a restart clears the injected pattern."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "ad latency_p95 now 2260ms vs normal 1.9-3.66ms (1148.5x baseline), rising, first abnormal at 18:13Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "ad cpu now 35.2% vs normal 1.12-1.55% (28.6x baseline), rising, first abnormal at 18:13Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "GetAds recent p95 1442ms is 721x baseline p95 (2ms), 100% self-time in ad; no failed traces",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "ad logs: GarbageCollectionTrigger - 'Triggering a manual garbage collection, next one in 10 seconds' and 'The artificially triggered GCs took: 1037 ms'",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "ad memory now 88.6% vs baseline max 72.8%",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "checkout latency_p95 is normal (38.4ms vs baseline 39.0ms) - the alert's symptom is absent; the real problem is in ad",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 6,
+  "total": 6,
+  "unchecked": 0,
+  "rate": 1.0
+}

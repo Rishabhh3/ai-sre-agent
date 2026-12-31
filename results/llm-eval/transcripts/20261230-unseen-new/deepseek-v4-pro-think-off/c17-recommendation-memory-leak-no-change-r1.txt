@@ -1,0 +1,90 @@
+# c17-recommendation-memory-leak-no-change | deepseek-v4-pro-think-off | repeat 1 | 2026-12-30T18:05:25Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: frontend error rate is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"recommendation","reasons":["restarted 2x in the last 15 min (baseline: 0)","crash messages in recent logs (see crash_clues)"],"started_at":"2026-12-30T17:47:55Z","cpu_pct_of_core":{"now":9.4,"now_in_words":"9.4% of one core (low)","baseline_avg":1.56,"baseline_max":2.07},"crash_clues":[{"message":"Terminating due to java.lang.OutOfMemoryError: Java heap space","count":2,"last_seen":"2026-12-30T17:47:55Z"}]}],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","shipping","telemetry-docs","valkey-cart"],"suppressed_noise":[{"service":"recommendation","message":"Picked up JAVA_TOOL_OPTIONS: -Xmx300m -XX:+ExitOnOutOfMemoryError","count":2,"last_seen":"2026-12-30T17:47:55Z"}]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":0,"changes":[]}
+>>> query_metrics({"hypothesis": "Check which services show abnormal metrics now to find where the frontend error rate problem originates"})
+<<< query_metrics
+{"summary":"3 abnormal metric(s) in 3 of 23 services: checkout, payment, recommendation","window":"2026-12-30T17:18Z to 2026-12-30T17:48Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-30T14:15:26Z","abnormal":["checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 6 of 30 min, first at 17:18Z (already abnormal at window start)","payment error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 6 of 30 min, first at 17:18Z (already abnormal at window start)","recommendation latency_p95: now 107.0 ms (server p95), normal 27.2-41.1: ABOVE NORMAL (2.9x baseline), rising; abnormal for 2 of 30 min, first at 17:47Z"],"normal":["ad","astronomy-db","cart","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","product-catalog","prometheus","quote","shipping","telemetry-docs","valkey-cart"]}
+--- agent ---
+The recommendation service has restarted twice with OOM errors, and its latency is now 2.9x baseline. The frontend error rate itself is normal now. Let me check the traces to see where errors originate.
+>>> get_traces({"hypothesis": "Errors in frontend requests originate from the recommendation service failing", "service": "frontend", "kind": "errors"})
+>>> query_metrics({"hypothesis": "Recommendation service memory is climbing toward its limit, explaining the OOM crashes", "service": "recommendation", "metric": "memory"})
+<<< get_traces
+{"service":"frontend","kind":"errors","window":"2026-12-30T17:32:36Z to 2026-12-30T17:47:36Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 300 (0%)","recent_sample_since":"2026-12-30T17:47:06Z","failed_traces_examined":"7 (all failed traces in the last 15 min)","summary":"4 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"recommendation: oteldemo.RecommendationService/ListRecommendations (inferred: callee span missing)","count_in_examined":4,"typical_path":"frontend-web → frontend-proxy → frontend → recommendation","example_error":"14 UNAVAILABLE: No connection established. Last error: Error: connect ECONNREFUSED 172.21.0.22:9001. Resolution note:","first_error_at":"2026-12-30T17:45:59Z","last_error_at":"2026-12-30T17:46:03Z"},{"origin":"frontend: tcp.connect","count_in_examined":1,"typical_path":"frontend-web → frontend-proxy → frontend","example_error":"connect ECONNREFUSED 172.21.0.22:9001","first_error_at":"2026-12-30T17:46:00Z","last_error_at":"2026-12-30T17:46:00Z"},{"origin":"product-catalog: oteldemo.ProductCatalogService/ListProducts","count_in_examined":1,"typical_path":"frontend-web → frontend-proxy → frontend → recommendation → product-catalog","example_error":"failed to load products: failed to get products from rows: failed to scan product row: context canceled","first_error_at":"2026-12-30T17:39:56Z","last_error_at":"2026-12-30T17:39:56Z"},{"origin":"astronomy-db: astronomy-db (inferred: callee span missing)","count_in_examined":1,"typical_path":"frontend-web → frontend-proxy → frontend → recommendation → product-catalog → astronomy-db","example_error":"driver: bad connection","first_error_at":"2026-12-30T17:39:56Z","last_error_at":"2026-12-30T17:39:56Z"}],"noise_excluded":"none"}
+<<< query_metrics
+{"service":"recommendation","window":"2026-12-30T17:19Z to 2026-12-30T17:49Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-30T14:15:26Z","metrics":{"memory":{"unit":"% of memory limit","now":44.4,"min":0.0,"max":100.0,"trend":"flat","baseline":52.0,"normal_range":[49.7,53.9],"verdict":"normal","first_abnormal_at":"2026-12-30T17:46Z","abnormal_for":"1 of 30 min"}}}
+--- agent ---
+The traces confirm the errors originate from the recommendation service: `ECONNREFUSED` to recommendation (port 9001) at 17:45:59-17:46:03, matching the OOM crash at 17:47:55. The memory hit 100% (max) at 17:46Z, right before the crash.
+>>> update_hypothesis({"text": "Errors in frontend requests originate from the recommendation service failing", "status": "confirmed", "evidence": "Traces show 4 errors with origin \"recommendation: ListRecommendations\" with \"ECONNREFUSED 172.21.0.22:9001\" at 17:45:59-17:46:03"})
+>>> update_hypothesis({"text": "Recommendation service memory is climbing toward its limit, explaining the OOM crashes", "status": "confirmed", "evidence": "recommendation memory hit 100% of limit (max) at 17:46Z, immediately before OOM crash \"java.lang.OutOfMemoryError: Java heap space\" at 17:47:55Z"})
+<<< update_hypothesis
+noted: [confirmed] Errors in frontend requests originate from the recommendation service failing
+<<< update_hypothesis
+noted: [confirmed] Recommendation service memory is climbing toward its limit, explaining the OOM crashes
+--- agent ---
+The evidence is clear. The recommendation service crashed with OOM (Java heap space), causing connection refused errors that propagated to the frontend. No recent changes explain it — the service's memory climbed to 100% on its own.
+
+LIKELY CAUSE: The recommendation service ran out of Java heap memory (OOM) and crashed/restarted, causing ECONNREFUSED errors that propagated to the frontend.
+SERVICE: recommendation
+CONFIDENCE: high
+EVIDENCE:
+- get_service_health: recommendation restarted 2x in last 15 min (baseline 0), crash messages "Terminating due to java.lang.OutOfMemoryError: Java heap space" (count 2, last seen 17:47:55Z)
+- query_metrics (recommendation memory): hit 100% of memory limit (max) at 17:46Z, immediately before the OOM crash
+- get_traces (frontend errors): 4 errors with origin "recommendation: ListRecommendations", "ECONNREFUSED 172.21.0.22:9001" at 17:45:59-17:46:03
+- get_recent_changes: 0 changes in last 120 min — no deploy explains the memory climb
+=== FINDING ===
+{
+  "likely_cause": "The recommendation service ran out of Java heap memory (OutOfMemoryError) and crashed/restarted, causing ECONNREFUSED errors that propagated to the frontend.",
+  "service": "recommendation",
+  "confidence": "high",
+  "evidence": [
+    "get_service_health: recommendation restarted 2x in last 15 min (baseline 0), crash messages 'Terminating due to java.lang.OutOfMemoryError: Java heap space' (count 2, last seen 17:47:55Z)",
+    "query_metrics (recommendation memory): hit 100% of memory limit (max) at 17:46Z, immediately before the OOM crash",
+    "get_traces (frontend errors): 4 errors with origin 'recommendation: ListRecommendations', 'ECONNREFUSED 172.21.0.22:9001' at 17:45:59-17:46:03",
+    "get_recent_changes: 0 changes in last 120 min \u2014 no deploy explains the memory climb"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "restart_service",
+  "target": "recommendation",
+  "reason": "Recommendation service hit 100% memory and crashed with OutOfMemoryError; no recent change explains it, so a restart clears the stuck heap state."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "get_service_health: recommendation restarted 2x in last 15 min (baseline 0), crash messages 'Terminating due to java.lang.OutOfMemoryError: Java heap space' (count 2, last seen 17:47:55Z)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "query_metrics (recommendation memory): hit 100% of memory limit (max) at 17:46Z, immediately before the OOM crash",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "get_traces (frontend errors): 4 errors with origin 'recommendation: ListRecommendations', 'ECONNREFUSED 172.21.0.22:9001' at 17:45:59-17:46:03",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "get_recent_changes: 0 changes in last 120 min \u2014 no deploy explains the memory climb",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 4,
+  "total": 4,
+  "unchecked": 0,
+  "rate": 1.0
+}

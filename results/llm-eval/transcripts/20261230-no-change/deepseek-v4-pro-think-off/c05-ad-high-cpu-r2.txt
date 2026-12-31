@@ -1,0 +1,93 @@
+# c05-ad-high-cpu | deepseek-v4-pro-think-off | repeat 2 | 2026-12-30T17:06:53Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: frontend latency is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"ad","reasons":["cpu 397.5% of one core (high) vs baseline avg 1.07% (371.5x)"],"cpu_pct_of_core":{"now":397.5,"now_in_words":"397.5% of one core (high)","baseline_avg":1.07,"baseline_max":1.91}}],"normal":["astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":372,"changed_at":"2026-12-16T13:37:32Z","service":"ad","kind":"deploy","description":"ad service v1.8 deployed","changed_by":"deploy-bot"}]}
+>>> query_metrics({"hypothesis": "Check whether frontend latency is actually abnormal and which services are affected."})
+<<< query_metrics
+{"summary":"10 abnormal metric(s) in 8 of 23 services: ad, cart, frontend-proxy, jaeger, otel-collector, quote, recommendation, shipping","window":"2026-12-16T13:10Z to 2026-12-16T13:40Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 26.8 ms (server p95), normal 5.7-36.6: normal now; was abnormal for 4 of 30 min, first at 13:10Z (already abnormal at window start)","ad cpu: now 397.0 % of one core, normal 0.35-1.91: ABOVE NORMAL (371.3x baseline), rising; abnormal for 3 of 30 min, first at 13:38Z","cart latency_p95: now 14.4 ms (server p95), normal 4.62-25.5: normal now; was abnormal for 3 of 30 min, first at 13:12Z","frontend-proxy latency_p95: now 301.0 ms (server p95), normal 176-328: normal now; was abnormal for 4 of 30 min, first at 13:22Z","jaeger cpu: now 1.84 % of one core, normal 0.36-2.37: normal now; was abnormal for 4 of 30 min, first at 13:15Z","jaeger memory: now 52.8 % of memory limit, normal 44.7-45.2: normal now; was abnormal for 10 of 30 min, first at 13:14Z","otel-collector cpu: now 6.86 % of one core, normal 2.96-12.1: normal now; was abnormal for 3 of 30 min, first at 13:11Z","quote latency_p95: now 3.97 ms (server p95), normal 2.85-17: normal now; was abnormal for 9 of 30 min, first at 13:10Z (already abnormal at window start)","recommendation latency_p95: now 264.0 ms (server p95), normal 163-317: normal now; was abnormal for 7 of 30 min, first at 13:20Z","shipping latency_p95: now 34.0 ms (server p95), normal 8.2-49.4: normal now; was abnormal for 6 of 30 min, first at 13:10Z (already abnormal at window start)"],"normal":["astronomy-db","checkout","currency","email","frontend","grafana","image-provider","load-generator","opamp-server","opensearch","payment","product-catalog","prometheus","telemetry-docs","valkey-cart"]}
+--- agent ---
+The alert says frontend latency is rising, but frontend itself is listed as normal. The only service far outside its normal range is `ad` with CPU at 397% (371x baseline), and it started at 13:38Z, right after the deploy at 13:37:32Z.
+
+Let me confirm the ad service's CPU abnormality and check its traces/output.
+>>> query_metrics({"hypothesis": "Confirm the ad service CPU is far outside normal and find when it started.", "service": "ad", "metric": "cpu"})
+>>> run_safe_command({"command": "recent_output", "container": "ad", "hypothesis": "Check the ad service logs for crash or error messages after the deploy."})
+<<< query_metrics
+{"service":"ad","window":"2026-12-16T13:11Z to 2026-12-16T13:41Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"cpu":{"unit":"% of one core","now":396.0,"min":0.55,"max":397.0,"trend":"rising","now_in_words":"396% of one core (high)","baseline":1.07,"normal_range":[0.35,1.91],"verdict":"ABOVE NORMAL (370.0x baseline)","first_abnormal_at":"2026-12-16T13:38Z","abnormal_for":"4 of 30 min"}}}
+<<< run_safe_command
+{"command":"recent_output","container":"ad","output":["2026-12-16T13:40:38.132524922Z 2026-12-16 13:40:38 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=7bfbb5145b256a3b0c2daedbfaa172f5 span_id=597fd8a8aab929f0 trace_flags=01 ","2026-12-16T13:40:46.155642968Z 2026-12-16 13:40:46 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 1 ms trace_id=b6b14783a89fd5f754becaa3f723c165 span_id=b0f389d173c2044b trace_flags=01 ","2026-12-16T13:40:46.865805635Z 2026-12-16 13:40:46 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=ab3e50222f3f76e1375179c70000c423 span_id=20086b57f1f9a923 trace_flags=01 ","2026-12-16T13:40:48.049140677Z 2026-12-16 13:40:48 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=0278c10640dff62e03cf0c464348e451 span_id=a11b372998c33e31 trace_flags=01 ","2026-12-16T13:40:52.053783262Z 2026-12-16 13:40:52 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=26ce901e24f73c2ce15d90cf348680c3 span_id=69ae1759c0b124b2 trace_flags=01 ","2026-12-16T13:40:52.887176180Z 2026-12-16 13:40:52 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=5a800bf82c7c41fc96707b78eb7cbdd0 span_id=ff0049604fc45712 trace_flags=01 ","2026-12-16T13:40:55.126553833Z 2026-12-16 13:40:55 - oteldemo.AdService - Served 1 ads for context keys [telescopes] in 1 ms trace_id=bec6b3d81f6e5e5c13682d540853f6dc span_id=5b5bc9568dba8ebf trace_flags=01 ","2026-12-16T13:40:57.155498417Z 2026-12-16 13:40:57 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 2 ms trace_id=f76e155b8c1c6114d0c1236b5610a027 span_id=6c16b873e3b223dc trace_flags=01 ","2026-12-16T13:40:57.812803209Z 2026-12-16 13:40:57 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=4e2711fbce3d1996139a67195d9ada5a span_id=499205f6a85d1dd8 trace_flags=01 ","2026-12-16T13:41:02.439287336Z 2026-12-16 13:41:02 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=203fab4a6580d0198fe2a82bc5e5c00a span_id=27744a5c0fae28a3 trace_flags=01 ","2026-12-16T13:41:02.790026128Z 2026-12-16 13:41:02 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=2aeb07156b21063315721d9764a24745 span_id=0069752dfe0bdf2a trace_flags=01 ","2026-12-16T13:41:05.419536588Z 2026-12-16 13:41:05 - oteldemo.AdService - Served 3 ads for context keys [accessories] in 0 ms trace_id=12a0f04ebb3136d57afb2f1a747ba0cf span_id=fadd2b318fec0ccc trace_flags=01 ","2026-12-16T13:41:07.169939089Z 2026-12-16 13:41:07 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=ced018f121fb80af3c7140334a599a66 span_id=9a08a933d290b494 trace_flags=01 ","2026-12-16T13:41:07.934990506Z 2026-12-16 13:41:07 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=ad251a53efed77ef9b126c9e9fe18b40 span_id=8735992749637760 trace_flags=01 "],"note":"output truncated: showing the newest 14 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The ad service CPU is confirmed at 396% (370x baseline), rising, first abnormal at 13:38Z — immediately after the deploy at 13:37:32Z. The logs show no crash/error messages, just normal "Served ads" lines, but the CPU is pegged at ~400% of one core.
+
+The ad service handles user requests (it serves ads to the frontend), and its CPU is far outside normal range, starting right after a deploy to the same service. This is a real problem even though its latency is still normal.
+>>> update_hypothesis({"status": "confirmed", "text": "Confirm the ad service CPU is far outside normal and find when it started.", "evidence": "ad cpu now 396% of one core vs baseline 1.07% (370x), rising, first abnormal at 13:38Z \u2014 right after deploy at 13:37:32Z."})
+>>> update_hypothesis({"status": "rejected", "text": "Check the ad service logs for crash or error messages after the deploy.", "evidence": "ad recent_output shows only normal \"Served N ads ... in 0 ms\" lines, no crash or error messages."})
+<<< update_hypothesis
+noted: [confirmed] Confirm the ad service CPU is far outside normal and find when it started.
+<<< update_hypothesis
+noted: [rejected] Check the ad service logs for crash or error messages after the deploy.
+--- agent ---
+LIKELY CAUSE: The ad service v1.8 deploy at 13:37:32Z caused runaway CPU (396% of one core, 370x baseline) starting at 13:38Z, which is the real problem behind the alert.
+
+SERVICE: ad
+
+CONFIDENCE: high
+
+EVIDENCE:
+- ad cpu now 396% of one core vs baseline 1.07% (370x baseline), rising, first abnormal at 13:38Z — immediately after the ad v1.8 deploy at 13:37:32Z.
+- get_service_health flagged only ad as unusual: "cpu 397.5% of one core (high) vs baseline avg 1.07% (371.5x)".
+- frontend itself is normal in query_metrics (listed under normal services); the alert's symptom (frontend latency) is not confirmed, but ad is far outside its normal range.
+- ad logs show no crash/error messages, only normal "Served N ads" lines — the deploy introduced a CPU spin/loop rather than a crash.
+=== FINDING ===
+{
+  "likely_cause": "The ad service v1.8 deploy at 13:37:32Z introduced a CPU spin/loop, driving CPU to 396% of one core (370x baseline) starting at 13:38Z.",
+  "service": "ad",
+  "confidence": "high",
+  "evidence": [
+    "ad cpu now 396% of one core vs baseline 1.07% (370x baseline), rising, first abnormal at 13:38Z \u2014 immediately after the ad v1.8 deploy at 13:37:32Z",
+    "get_service_health flagged only ad as unusual: cpu 397.5% of one core (high) vs baseline avg 1.07% (371.5x)",
+    "frontend itself is normal in query_metrics (listed under normal services); the alert's symptom (frontend latency) is not confirmed",
+    "ad logs show no crash/error messages, only normal 'Served N ads' lines \u2014 the deploy introduced a CPU spin/loop rather than a crash"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "rollback_change",
+  "target": "372",
+  "reason": "The ad v1.8 deploy (change 372) at 13:37:32Z immediately preceded the CPU spike to 396% at 13:38Z, indicating the deploy introduced a CPU spin/loop."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "ad cpu now 396% of one core vs baseline 1.07% (370x baseline), rising, first abnormal at 13:38Z \u2014 immediately after the ad v1.8 deploy at 13:37:32Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "get_service_health flagged only ad as unusual: cpu 397.5% of one core (high) vs baseline avg 1.07% (371.5x)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "frontend itself is normal in query_metrics (listed under normal services); the alert's symptom (frontend latency) is not confirmed",
+      "grounded": null
+    },
+    {
+      "text": "ad logs show no crash/error messages, only normal 'Served N ads' lines \u2014 the deploy introduced a CPU spin/loop rather than a crash",
+      "grounded": null
+    }
+  ],
+  "grounded": 2,
+  "total": 2,
+  "unchecked": 2,
+  "rate": 1.0
+}

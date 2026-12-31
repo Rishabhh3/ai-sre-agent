@@ -1,0 +1,102 @@
+# c04-recommendation-memory-leak | deepseek-v4-pro-think-off | repeat 3 | 2026-12-30T17:07:23Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: frontend error rate is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"recommendation","reasons":["restarted 2x in the last 15 min (baseline: 0)","crash messages in recent logs (see crash_clues)"],"started_at":"2026-12-16T13:20:58Z","cpu_pct_of_core":{"now":6.7,"now_in_words":"6.7% of one core (low)","baseline_avg":1.44,"baseline_max":3.71},"crash_clues":[{"message":"Terminating due to java.lang.OutOfMemoryError: Java heap space","count":2,"last_seen":"2026-12-16T13:20:58Z"}]}],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","shipping","telemetry-docs","valkey-cart"],"suppressed_noise":[{"service":"recommendation","message":"Picked up JAVA_TOOL_OPTIONS: -Xmx300m -XX:+ExitOnOutOfMemoryError","count":2,"last_seen":"2026-12-16T13:20:58Z"}]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":371,"changed_at":"2026-12-16T13:16:34Z","service":"recommendation","kind":"deploy","description":"recommendation v2.4 deployed","changed_by":"deploy-bot"}]}
+>>> query_metrics({"hypothesis": "Check which services show abnormal metrics now to see if the frontend error rate alert reflects a real user-facing problem."})
+<<< query_metrics
+{"summary":"9 abnormal metric(s) in 7 of 23 services: ad, cart, jaeger, otel-collector, quote, recommendation, shipping","window":"2026-12-16T12:51Z to 2026-12-16T13:21Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 21.7 ms (server p95), normal 5.7-36.6: normal now; was abnormal for 4 of 30 min, first at 13:10Z","cart latency_p95: now 7.65 ms (server p95), normal 4.62-25.5: normal now; was abnormal for 3 of 30 min, first at 13:12Z","jaeger cpu: now 1.58 % of one core, normal 0.36-2.37: normal now; was abnormal for 4 of 30 min, first at 12:52Z","jaeger memory: now 51.6 % of memory limit, normal 44.7-45.2: normal now; was abnormal for 10 of 30 min, first at 12:51Z (already abnormal at window start)","otel-collector cpu: now 7.53 % of one core, normal 2.96-12.1: normal now; was abnormal for 3 of 30 min, first at 13:11Z","quote latency_p95: now 5.58 ms (server p95), normal 2.85-17: normal now; was abnormal for 6 of 30 min, first at 13:10Z","quote memory: now 46.4 % of memory limit, normal 44.2-48.3: normal now; was abnormal for 8 of 30 min, first at 12:51Z (already abnormal at window start)","recommendation latency_p95: now 339.0 ms (server p95), normal 163-317: ABOVE NORMAL (1.8x baseline); abnormal for 2 of 30 min, first at 13:20Z","shipping latency_p95: now 36.0 ms (server p95), normal 8.2-49.4: normal now; was abnormal for 5 of 30 min, first at 13:10Z"],"normal":["astronomy-db","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","payment","product-catalog","prometheus","telemetry-docs","valkey-cart"]}
+--- agent ---
+The frontend itself shows no abnormal metrics. The recommendation service is the clear suspect: restarted 2x with OOM, deployed at 13:16:34Z, and its latency is now 1.8x baseline starting at 13:20Z (right after the crash). Let me check the traces to see if recommendation errors are propagating to frontend.
+>>> get_traces({"service": "recommendation", "kind": "errors", "hypothesis": "Recommendation service errors are the source of the frontend error rate rise."})
+>>> get_traces({"service": "frontend", "kind": "errors", "hypothesis": "Frontend errors originate from calls to the recommendation service."})
+<<< get_traces
+{"service":"recommendation","kind":"errors","window":"2026-12-16T13:05:24Z to 2026-12-16T13:20:24Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 300 (0%)","recent_sample_since":"2026-12-16T13:14:14Z","summary":"no failed traces in the last 15 min","noise_excluded":"none"}
+<<< get_traces
+{"service":"frontend","kind":"errors","window":"2026-12-16T13:05:16Z to 2026-12-16T13:20:16Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 300 (0%)","recent_sample_since":"2026-12-16T13:19:42Z","failed_traces_examined":"3 (all failed traces in the last 15 min)","summary":"2 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"recommendation: oteldemo.RecommendationService/ListRecommendations (inferred: callee span missing)","count_in_examined":2,"typical_path":"frontend-web → frontend-proxy → frontend → recommendation","example_error":"14 UNAVAILABLE: Connection dropped","first_error_at":"2026-12-16T13:18:43Z","last_error_at":"2026-12-16T13:18:43Z"},{"origin":"frontend: tcp.connect","count_in_examined":1,"typical_path":"frontend-web → frontend-proxy → frontend","example_error":"connect ECONNREFUSED 172.21.0.22:9001","first_error_at":"2026-12-16T13:18:45Z","last_error_at":"2026-12-16T13:18:45Z"}],"noise_excluded":"none"}
+--- agent ---
+The frontend traces confirm errors originating from recommendation (Connection dropped, UNAVAILABLE) at 13:18:43Z, right when recommendation was crashing with OOM. The recommendation service itself shows no failed traces because it was down/crashing (callee span missing).
+
+Let me confirm the recommendation service's current state and the crash timing.
+>>> run_safe_command({"command": "recent_output", "container": "recommendation", "hypothesis": "Recommendation service is crashing with OOM, causing connection drops to frontend."})
+<<< run_safe_command
+{"command":"recent_output","container":"recommendation","output":["2026-12-16T13:21:27.236443376Z 2026-12-16T13:21:27.235Z  INFO 1 --- [recommendation] [ault-executor-0] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[L9ECAV7KIM, 1YMWWN1N4O, 2ZYFJ3GM2N, LS4PSXUNUM, OLJCESPC7Z]","2026-12-16T13:21:30.757087961Z 2026-12-16T13:21:30.755Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:30.758349502Z 2026-12-16T13:21:30.755Z  INFO 1 --- [recommendation] [ault-executor-0] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:30.776877294Z 2026-12-16T13:21:30.776Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:30.830796502Z 2026-12-16T13:21:30.830Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[6E92ZMYYFZ, LS4PSXUNUM, L9ECAV7KIM, OLJCESPC7Z, 2ZYFJ3GM2N]","2026-12-16T13:21:30.830848919Z 2026-12-16T13:21:30.830Z  INFO 1 --- [recommendation] [ault-executor-0] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[OLJCESPC7Z, L9ECAV7KIM, LS4PSXUNUM, HQTGWGPNH4, 1YMWWN1N4O]","2026-12-16T13:21:30.988865378Z 2026-12-16T13:21:30.988Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[6E92ZMYYFZ, 2ZYFJ3GM2N, 1YMWWN1N4O, 66VCHSJNUP, 9SIQT8TOJO]","2026-12-16T13:21:34.661174004Z 2026-12-16T13:21:34.655Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:34.668413463Z 2026-12-16T13:21:34.667Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : get_product_list: cache hit","2026-12-16T13:21:34.670698338Z 2026-12-16T13:21:34.669Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[LS4PSXUNUM, OLJCESPC7Z, L9ECAV7KIM, 66VCHSJNUP, 9SIQT8TOJO]","2026-12-16T13:21:34.693287754Z 2026-12-16T13:21:34.692Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:35.123163963Z 2026-12-16T13:21:35.122Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[9SIQT8TOJO, 2ZYFJ3GM2N, 1YMWWN1N4O, LS4PSXUNUM, 6E92ZMYYFZ]","2026-12-16T13:21:35.150543879Z 2026-12-16T13:21:35.150Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[2ZYFJ3GM2N, 66VCHSJNUP, OLJCESPC7Z, L9ECAV7KIM, 1YMWWN1N4O]"],"note":"output truncated: showing the newest 13 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The recommendation service is now running and serving requests (recovered after the restarts). The evidence is clear:
+
+- Recommendation was deployed v2.4 at 13:16:34Z
+- It crashed 2x with `java.lang.OutOfMemoryError: Java heap space` (last at 13:20:58Z)
+- Frontend traces show errors originating from recommendation (`14 UNAVAILABLE: Connection dropped`) at 13:18:43Z, right during the crash window
+- Recommendation latency is now 1.8x baseline (339ms vs 163-317ms normal), first abnormal at 13:20Z
+
+The deploy to recommendation caused OOM crashes, which dropped connections to frontend, causing the frontend error rate rise.
+>>> update_hypothesis({"status": "confirmed", "text": "Recommendation service errors are the source of the frontend error rate rise.", "evidence": "Frontend traces show error origin \"recommendation: ListRecommendations\" with \"14 UNAVAILABLE: Connection dropped\" at 13:18:43Z."})
+>>> update_hypothesis({"status": "confirmed", "text": "Recommendation service is crashing with OOM, causing connection drops to frontend.", "evidence": "get_service_health: recommendation restarted 2x, crash clue \"Terminating due to java.lang.OutOfMemoryError: Java heap space\" last seen 13:20:58Z."})
+<<< update_hypothesis
+noted: [confirmed] Recommendation service errors are the source of the frontend error rate rise.
+<<< update_hypothesis
+noted: [confirmed] Recommendation service is crashing with OOM, causing connection drops to frontend.
+--- agent ---
+LIKELY CAUSE: The recommendation v2.4 deploy (13:16:34Z) caused the recommendation service to crash with OutOfMemoryError, dropping connections to frontend and raising its error rate.
+SERVICE: recommendation
+CONFIDENCE: high
+EVIDENCE:
+- get_service_health: recommendation restarted 2x in last 15 min, crash clue "Terminating due to java.lang.OutOfMemoryError: Java heap space" (last seen 13:20:58Z).
+- get_recent_changes: recommendation v2.4 deployed at 13:16:34Z, minutes before the crashes began.
+- Frontend traces: error origin "recommendation: ListRecommendations" with "14 UNAVAILABLE: Connection dropped" at 13:18:43Z, path frontend-web → frontend-proxy → frontend → recommendation.
+- query_metrics: recommendation latency now 1.8x baseline, first abnormal at 13:20Z (right after the crash).
+=== FINDING ===
+{
+  "likely_cause": "The recommendation v2.4 deploy caused the recommendation service to crash with OutOfMemoryError, dropping connections to frontend and raising its error rate.",
+  "service": "recommendation",
+  "confidence": "high",
+  "evidence": [
+    "get_service_health: recommendation restarted 2x in last 15 min, crash clue \"Terminating due to java.lang.OutOfMemoryError: Java heap space\" (last seen 13:20:58Z)",
+    "get_recent_changes: recommendation v2.4 deployed at 13:16:34Z, minutes before the crashes began",
+    "Frontend traces: error origin \"recommendation: ListRecommendations\" with \"14 UNAVAILABLE: Connection dropped\" at 13:18:43Z, path frontend-web \u2192 frontend-proxy \u2192 frontend \u2192 recommendation",
+    "query_metrics: recommendation latency now 1.8x baseline, first abnormal at 13:20Z (right after the crash)"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "rollback_change",
+  "target": "371",
+  "reason": "The v2.4 deploy (change 371) at 13:16:34Z immediately preceded the OutOfMemoryError crashes and connection drops, so rolling it back is the least drastic fix."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "get_service_health: recommendation restarted 2x in last 15 min, crash clue \"Terminating due to java.lang.OutOfMemoryError: Java heap space\" (last seen 13:20:58Z)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "get_recent_changes: recommendation v2.4 deployed at 13:16:34Z, minutes before the crashes began",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "Frontend traces: error origin \"recommendation: ListRecommendations\" with \"14 UNAVAILABLE: Connection dropped\" at 13:18:43Z, path frontend-web \u2192 frontend-proxy \u2192 frontend \u2192 recommendation",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "query_metrics: recommendation latency now 1.8x baseline, first abnormal at 13:20Z (right after the crash)",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 4,
+  "total": 4,
+  "unchecked": 0,
+  "rate": 1.0
+}
