@@ -55,8 +55,9 @@ each capture. On a false alarm, it captures again if the shop was disturbed.
 
 ## The incidents
 
-[`llm_eval/cases.py`](../llm_eval/cases.py) defines 16 incidents. 14 were recorded; the
-other 2 never showed a lasting symptom and are left out (see the
+[`llm_eval/cases.py`](../llm_eval/cases.py) defines 21 incidents. 14 make up the
+benchmark below, and 4 more (c17–c20, in `datasets/unseen/`) test changes on incidents they
+were not written from. The other 3 could not be recorded fairly and are left out (see the
 [results](results/llm-evaluation.md#not-recorded)).
 
 | kind | cases | what a right answer is |
@@ -115,6 +116,15 @@ uv run python -m llm_eval.record                       # record every missing in
 uv run python -m llm_eval.run --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E
 uv run python -m llm_eval.judge --eval-id E            # LLM-as-judge (DeepSeek V4 Pro by default)
 uv run python -m llm_eval.summarize --eval-id E        # tables -> results/llm-eval/summary-E.md
+```
+
+**Recording an incident again.** A snapshot is never overwritten, because the published
+results depend on it. A new recording, for example after a tool changed, goes to its own
+folder and is replayed from there under its own eval id:
+
+```bash
+uv run python -m llm_eval.record c05-ad-high-cpu --dataset datasets/new-tools
+uv run python -m llm_eval.run --dataset datasets/new-tools --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E2
 ```
 
 A run that stops part way continues where it left off when started again with the same

@@ -317,6 +317,8 @@ const JOURNEY = [
     fix: "448 calls instead of 874, 2 at a time, with abnormality checks just before and after each capture." },
   { when: "Benchmark", what: "The loop guard stopped runs that already had the right diagnosis",
     fix: "Repeats return the earlier result; the run stops only after 3 rounds in a row with nothing new. pass@1 74% → 79%, wrong fixes 10% → 5%." },
+  { when: "Benchmark", what: "The agent reported no problem when no change explained a CPU spike",
+    fix: "Prompt fix: a large abnormality is a real problem even without a change to blame. pass@1 76% → 88% on known incidents, but a tie on new ones (12 of 12 with both prompts)." },
   { when: "Benchmark recording", what: "One fault never turned on, so its incident could not be recorded",
     fix: "A fault that targets one product is switched through its targeting rule, as the demo's own flag UI does, and read back for that product." },
   { when: "Benchmark", what: "Two runs were cut short by the model provider's API, not by the agent",
@@ -467,12 +469,13 @@ const median = xs => { const s = [...xs].sort((a, b) => a - b); const m = s.leng
 function failureCause(r) {
   if (r.p) return null;
   if (r.stop.startsWith("stopped: the agent kept")) return "Stopped by the loop guard";
-  if (r.stop.startsWith("token budget")) return "Hit the token budget";
+  if (/^(token budget|tool-call limit)/.test(r.stop)) return "Hit a run limit";
   if (r.wf) return "Wrong fix proposed";
   if (r.svc === "none") return "Missed the fault";
+  if (r.svc !== window.EVAL.cases.find(c => c.id === r.c).expect) return "Blamed another service";
   return "Right service, no fix";
 }
-const CAUSES = ["Stopped by the loop guard", "Wrong fix proposed", "Missed the fault", "Right service, no fix", "Hit the token budget"];
+const CAUSES = ["Stopped by the loop guard", "Wrong fix proposed", "Missed the fault", "Blamed another service", "Right service, no fix", "Hit a run limit"];
 
 function stats(runs, cases) {
   const byCase = new Map();
@@ -554,7 +557,7 @@ function metricsChart(before, after) {
   ];
   const W = 900, H = 300, m = { l: 44, r: 8, t: 22, b: 46 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
-  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Grouped bar chart of seven metrics before and after the loop-guard fix" });
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Grouped bar chart of seven metrics before and after the prompt fix" });
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
     const y = m.t + ih * (1 - t);
     svg.append(el("svg:line", { class: t ? "gridline" : "baseline", x1: m.l, x2: W - m.r, y1: y, y2: y }));

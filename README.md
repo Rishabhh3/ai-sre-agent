@@ -27,7 +27,7 @@ REPORT        reports/<time>-<run>.md (also in Postgres)          cost $0.03
 - **Observable.** Langfuse traces every graph node, LLM call and tool call, with the run's cost attached.
 - **Auditable.** Incident reports are stored in Postgres and as Markdown, each with a timeline, the evidence, the hypotheses, the approver and the verification result.
 - **Evaluated end to end.** Real faults are injected into the live system and graded automatically ([results](docs/results/evaluation.md)).
-- **Benchmarked by record and replay.** Incidents are recorded once from the live system (448 tool results each) and replayed to the model as often as needed: 76% pass@1 (92% on standard incidents), 5% wrong fixes, 99% grounded evidence over 42 runs ([results](docs/results/llm-evaluation.md)).
+- **Benchmarked by record and replay.** Incidents are recorded once from the live system (448 tool results each) and replayed to the model as often as needed: 88% pass@1 (95% CI 75–95%), 2% wrong fixes and 99% grounded evidence over 42 runs on 14 known incidents. On 4 new incidents, 12 of 12 runs passed, but so did the previous prompt ([details](#llm-evaluation-record-and-replay)).
 
 ## How it works
 
@@ -99,15 +99,30 @@ The full write-up is in [docs/results/evaluation.md](docs/results/evaluation.md)
 
 Each incident is recorded once from the live demo: the fault is injected, and once the symptom has lasted 150 s, 448 read-only tool results are saved. The agent is then replayed against the snapshot, with its real graph, prompts and limits, as often as needed: about 30 s and $0.016 per run, instead of about 25 minutes for a live test. Every repeat sees the same evidence. 14 incidents × 3 repeats with `deepseek-v4-pro`:
 
-| pass@1 (95% CI) | standard / hard incidents | correct root cause (judge) | wrong fix | grounded evidence | cost / run |
-|---|---|---|---|---|---|
-| **76%** (61–87%) | 92% / 56% | 76% | 5% | **99%** | $0.016 |
+| Agent | pass@1 (95% CI) | standard / hard incidents | correct root cause (judge) | wrong fix | grounded evidence | cost / run |
+|---|---|---|---|---|---|---|
+| Previous prompt | 76%, 32/42 (61–87%) | 92% / 56% | 76% | 5% (2/42) | 99% | $0.016 |
+| **Current prompt** | **88%, 37/42** (75–95%) | 92% / 83% | 81% | 2% (1/42) | 99% | $0.016 |
 
-The incidents include 3 false alarms, a decoy deploy, a misrouted dependency, lock contention and a fault with no change to blame. The first eval showed the loop guard stopping runs that already had the right diagnosis (4 of 10 failures). After a general fix, loop stops fell from 4 to 1, wrong fixes from 10% to 5%, and pass@1 rose from 74% to 79% on the same 13 incidents. A 14th incident, added later (a deploy that makes one product fail with a database read error), passed 1 of 3 times: twice the agent blamed the database. What is left is reasoning: errors that point at a dependency rather than at the deploy, lock contention, and a fault with nothing in the change log to blame. Per-incident results, failure analysis and caveats are in [docs/results/llm-evaluation.md](docs/results/llm-evaluation.md); the method is in [docs/llm-evaluation.md](docs/llm-evaluation.md).
+The incidents include 3 false alarms, a decoy deploy, a misrouted dependency, lock contention and a fault with no change to blame.
+
+**What changed.** The old prompt allowed NO PROBLEM FOUND when no large abnormality had started after a recent change, which probably led the agent to dismiss a CPU spike that no change explained. The current prompt says that a large abnormality without a change is still a problem, and that trouble in the monitoring stack is not the root cause unless it affects users. That CPU incident went from 0/3 to 2/3.
+
+**Is it really better? Not proven.** The two intervals overlap, and the prompt was written after studying failures on these same incidents. So 4 new, hard incidents were recorded (three faults with no change to blame, and a false alarm with two unrelated changes) and replayed 3 times with each prompt. Both prompts passed 12 of 12, so the gain did not show up there. These incidents were too easy to separate the two prompts.
+
+**What did not help, or is not measured:**
+- A rule to blame a recent change when errors name a dependency: 33/42 against 32/42, with 4 wrong fixes against 2. It was removed.
+- Telling the agent when a step is its last, so it can answer before a limit cuts it off. A version that also withholds the tools fixed the cut-off in a small test, but one run then proposed a rollback with high confidence although its own evidence contradicted it. It was not merged.
+- Later changes to the metrics tool (when the current problem began) and the log tool are in the code but not in these scores: replays return the tool results as they were recorded.
+
+**What still fails (5 of 42 runs).** Twice the agent blamed the database named in an error, not the service whose deploy started the errors (once it still proposed the right rollback). Once it restarted a service instead of rolling back its deploy (lock contention), which is the one wrong fix. Twice it named the right service but reached a limit before it could propose a fix.
+
+The method is in [docs/llm-evaluation.md](docs/llm-evaluation.md). Per-incident results, failure analysis and caveats are in [docs/results/llm-evaluation.md](docs/results/llm-evaluation.md), and the raw runs and transcripts are in `results/llm-eval/`.
 
 **Fair evaluation:**
 - The faults use the demo's built-in failure scenarios. The agent has no way to see the mechanism behind them: the control services are hidden from every tool, and a final filter (`tools/scrub.py`) removes any trace of it from tool output.
 - The prompts describe method only. They name no service and no fault.
+- One limit remains: the demo is public, and the model sometimes recognises it from its training data. In 2 replays of a new incident it guessed that a feature flag was involved, although no tool result mentions one.
 
 ## Getting started
 
@@ -172,13 +187,13 @@ Before each test, preflight checks the following:
 
 Each test then removes the change-log rows it created, so the tests stay independent.
 
-The replay benchmark needs only an API key; the snapshots are in `datasets/incidents/`:
+The replay benchmark needs only an API key; the snapshots are in `datasets/incidents/`, and the new incidents in `datasets/unseen/` (add `--dataset datasets/unseen`):
 
 ```bash
 uv run python -m llm_eval.run --model deepseek:deepseek-v4-pro --thinking off --repeats 3 --eval-id E
 uv run python -m llm_eval.judge --eval-id E        # LLM-as-judge diagnosis scores
 uv run python -m llm_eval.summarize --eval-id E    # pass@1 with CI, pass^k, wrong fix, grounding, cost
-uv run python -m llm_eval.record                   # (re)record incidents from the live demo
+uv run python -m llm_eval.record                   # record missing incidents from the live demo
 ```
 
 ## Configuration
@@ -232,12 +247,12 @@ scenarios/
   evaluate.py     end-to-end tests: inject, wait, run, grade, clean up
   helpers.py      preflight, symptom waits, change-log hygiene
 llm_eval/
-  cases.py        the 16 incident definitions and their ground truth
+  cases.py        the 21 incident definitions and their ground truth
   record.py       records an incident's tool results from the live demo
   snapshot.py     capture grid and the replay toolbox
   run.py          replays incidents to a model; grade.py grades each run
   judge.py        LLM-as-judge; summarize.py builds the tables
-datasets/incidents/     recorded snapshots (gzipped JSON)
+datasets/incidents/     recorded snapshots (gzipped JSON); datasets/unseen/ holds the new incidents
 doc/                    interactive project overview page (GitHub Pages)
 docs/
   architecture.md       approvals, saved progress, limits, tracing, reports
@@ -250,6 +265,6 @@ compose.yaml            Postgres
 ## Development
 
 ```bash
-uv run pytest -q          # 279 tests; the LLM, tools and Docker are faked
+uv run pytest -q          # 355 tests; the LLM, tools and Docker are faked
 uv run ruff check .
 ```

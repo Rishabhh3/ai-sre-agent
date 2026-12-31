@@ -1,0 +1,130 @@
+# c04-recommendation-memory-leak | deepseek-v4-pro-think-off | repeat 2 | 2026-12-30T17:07:02Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: frontend error rate is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"recommendation","reasons":["restarted 2x in the last 15 min (baseline: 0)","crash messages in recent logs (see crash_clues)"],"started_at":"2026-12-16T13:20:58Z","cpu_pct_of_core":{"now":6.7,"now_in_words":"6.7% of one core (low)","baseline_avg":1.44,"baseline_max":3.71},"crash_clues":[{"message":"Terminating due to java.lang.OutOfMemoryError: Java heap space","count":2,"last_seen":"2026-12-16T13:20:58Z"}]}],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","shipping","telemetry-docs","valkey-cart"],"suppressed_noise":[{"service":"recommendation","message":"Picked up JAVA_TOOL_OPTIONS: -Xmx300m -XX:+ExitOnOutOfMemoryError","count":2,"last_seen":"2026-12-16T13:20:58Z"}]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":371,"changed_at":"2026-12-16T13:16:34Z","service":"recommendation","kind":"deploy","description":"recommendation v2.4 deployed","changed_by":"deploy-bot"}]}
+>>> query_metrics({"hypothesis": "The frontend error rate is actually rising and other services may be affected too."})
+<<< query_metrics
+{"summary":"9 abnormal metric(s) in 7 of 23 services: ad, cart, jaeger, otel-collector, quote, recommendation, shipping","window":"2026-12-16T12:51Z to 2026-12-16T13:21Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 21.7 ms (server p95), normal 5.7-36.6: normal now; was abnormal for 4 of 30 min, first at 13:10Z","cart latency_p95: now 7.65 ms (server p95), normal 4.62-25.5: normal now; was abnormal for 3 of 30 min, first at 13:12Z","jaeger cpu: now 1.58 % of one core, normal 0.36-2.37: normal now; was abnormal for 4 of 30 min, first at 12:52Z","jaeger memory: now 51.6 % of memory limit, normal 44.7-45.2: normal now; was abnormal for 10 of 30 min, first at 12:51Z (already abnormal at window start)","otel-collector cpu: now 7.53 % of one core, normal 2.96-12.1: normal now; was abnormal for 3 of 30 min, first at 13:11Z","quote latency_p95: now 5.58 ms (server p95), normal 2.85-17: normal now; was abnormal for 6 of 30 min, first at 13:10Z","quote memory: now 46.4 % of memory limit, normal 44.2-48.3: normal now; was abnormal for 8 of 30 min, first at 12:51Z (already abnormal at window start)","recommendation latency_p95: now 339.0 ms (server p95), normal 163-317: ABOVE NORMAL (1.8x baseline); abnormal for 2 of 30 min, first at 13:20Z","shipping latency_p95: now 36.0 ms (server p95), normal 8.2-49.4: normal now; was abnormal for 5 of 30 min, first at 13:10Z"],"normal":["astronomy-db","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","payment","product-catalog","prometheus","telemetry-docs","valkey-cart"]}
+--- agent ---
+The frontend error rate is not actually abnormal in the metrics overview. The recommendation service is the clear outlier: restarted 2x with OOM crash, and its latency is now 1.8x baseline, starting at 13:20Z — right after the deploy at 13:16Z.
+
+Let me confirm the recommendation service's state and check whether the frontend error rate is actually rising.
+>>> query_metrics({"service": "frontend", "metric": "error_rate", "hypothesis": "The frontend error rate is actually rising (confirming the alert symptom)."})
+>>> query_metrics({"service": "recommendation", "hypothesis": "The recommendation service is far outside its normal range due to the OOM crash after the deploy."})
+<<< query_metrics
+{"service":"frontend","window":"2026-12-16T12:51Z to 2026-12-16T13:21Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"error_rate":{"unit":"% of requests","now":0.188,"min":0.0,"max":0.19,"trend":"flat","baseline":0.0,"normal_range":[0.0,0.07],"verdict":"normal"}}}
+<<< query_metrics
+{"service":"recommendation","window":"2026-12-16T12:51Z to 2026-12-16T13:21Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":339.0,"min":145.0,"max":368.0,"trend":"flat","baseline":192.0,"normal_range":[163.0,317.0],"verdict":"ABOVE NORMAL (1.8x baseline)","first_abnormal_at":"2026-12-16T13:20Z","abnormal_for":"2 of 30 min"},"error_rate":{"unit":"% of requests","now":0.0,"min":0.0,"max":0.0,"trend":"flat","baseline":0.04,"normal_range":[0.0,0.75],"verdict":"normal"},"request_rate":{"unit":"req/s","now":0.943,"min":0.725,"max":0.943,"trend":"flat","baseline":0.77,"normal_range":[0.29,0.86],"verdict":"normal"},"cpu":{"unit":"% of one core","now":3.48,"min":0.605,"max":8.78,"trend":"rising","now_in_words":"3.48% of one core (low)","baseline":1.44,"normal_range":[0.41,3.71],"verdict":"normal: 2.4x baseline, but only 3.48% of one core (low); CPU counts as high above 25% of one core"},"memory":{"unit":"% of memory limit","now":0.548,"min":0.548,"max":44.7,"trend":"flat","baseline":42.6,"normal_range":[42.3,43.0],"verdict":"normal"}}}
+--- agent ---
+The frontend error rate is 0.188% now, which is within normal range (verdict "normal") — the alert symptom is essentially absent. The recommendation service shows latency 1.8x baseline starting at 13:20Z, right after the deploy at 13:16Z, with 2 OOM crashes.
+
+Let me check the traces to see where errors start and confirm the recommendation service is the origin.
+>>> get_traces({"service": "recommendation", "kind": "errors", "hypothesis": "Errors in user requests start in the recommendation service after its OOM crash."})
+<<< get_traces
+{"service":"recommendation","kind":"errors","window":"2026-12-16T13:05:24Z to 2026-12-16T13:20:24Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 300 (0%)","recent_sample_since":"2026-12-16T13:14:14Z","summary":"no failed traces in the last 15 min","noise_excluded":"none"}
+--- agent ---
+No failed traces through recommendation. The recommendation service's error rate is 0%, and its request rate is low (0.94 req/s). The OOM crash caused restarts, but the service is currently serving requests without errors.
+
+Let me check the recommendation service's recent output to confirm the crash state and whether it's still struggling.
+>>> run_safe_command({"command": "recent_output", "container": "recommendation", "hypothesis": "The recommendation service crashed with OOM and may still be restarting or unstable."})
+<<< run_safe_command
+{"command":"recent_output","container":"recommendation","output":["2026-12-16T13:21:27.236443376Z 2026-12-16T13:21:27.235Z  INFO 1 --- [recommendation] [ault-executor-0] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[L9ECAV7KIM, 1YMWWN1N4O, 2ZYFJ3GM2N, LS4PSXUNUM, OLJCESPC7Z]","2026-12-16T13:21:30.757087961Z 2026-12-16T13:21:30.755Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:30.758349502Z 2026-12-16T13:21:30.755Z  INFO 1 --- [recommendation] [ault-executor-0] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:30.776877294Z 2026-12-16T13:21:30.776Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:30.830796502Z 2026-12-16T13:21:30.830Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[6E92ZMYYFZ, LS4PSXUNUM, L9ECAV7KIM, OLJCESPC7Z, 2ZYFJ3GM2N]","2026-12-16T13:21:30.830848919Z 2026-12-16T13:21:30.830Z  INFO 1 --- [recommendation] [ault-executor-0] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[OLJCESPC7Z, L9ECAV7KIM, LS4PSXUNUM, HQTGWGPNH4, 1YMWWN1N4O]","2026-12-16T13:21:30.988865378Z 2026-12-16T13:21:30.988Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[6E92ZMYYFZ, 2ZYFJ3GM2N, 1YMWWN1N4O, 66VCHSJNUP, 9SIQT8TOJO]","2026-12-16T13:21:34.661174004Z 2026-12-16T13:21:34.655Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:34.668413463Z 2026-12-16T13:21:34.667Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : get_product_list: cache hit","2026-12-16T13:21:34.670698338Z 2026-12-16T13:21:34.669Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[LS4PSXUNUM, OLJCESPC7Z, L9ECAV7KIM, 66VCHSJNUP, 9SIQT8TOJO]","2026-12-16T13:21:34.693287754Z 2026-12-16T13:21:34.692Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : get_product_list: cache miss","2026-12-16T13:21:35.123163963Z 2026-12-16T13:21:35.122Z  INFO 1 --- [recommendation] [ault-executor-1] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[9SIQT8TOJO, 2ZYFJ3GM2N, 1YMWWN1N4O, LS4PSXUNUM, 6E92ZMYYFZ]","2026-12-16T13:21:35.150543879Z 2026-12-16T13:21:35.150Z  INFO 1 --- [recommendation] [ault-executor-2] o.recommendation.RecommendationService   : Receive ListRecommendations for product ids:[2ZYFJ3GM2N, 66VCHSJNUP, OLJCESPC7Z, L9ECAV7KIM, 1YMWWN1N4O]"],"note":"output truncated: showing the newest 13 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The recommendation service is now running normally — serving ListRecommendations requests with cache hits/misses, no crash messages in the recent output. The OOM crashes happened at 13:20:58Z, and the service has since restarted and recovered.
+
+Let me update my hypotheses with the facts gathered.
+>>> update_hypothesis({"status": "rejected", "text": "The frontend error rate is actually rising (confirming the alert symptom).", "evidence": "frontend error_rate now 0.188%, verdict \"normal\" (normal range 0.0-0.07, but trend flat and max 0.19)"})
+>>> update_hypothesis({"status": "confirmed", "text": "The recommendation service is far outside its normal range due to the OOM crash after the deploy.", "evidence": "recommendation restarted 2x with \"java.lang.OutOfMemoryError: Java heap space\" at 13:20:58Z, 4 min after deploy v2.4 at 13:16:34Z; latency_p95 339ms = 1.8x baseline, first abnormal at 13:20Z"})
+>>> update_hypothesis({"status": "rejected", "text": "Errors in user requests start in the recommendation service after its OOM crash.", "evidence": "get_traces recommendation errors: \"no failed traces in the last 15 min\", error_rate_in_recent_sample 0 of 300 (0%)"})
+>>> update_hypothesis({"status": "rejected", "text": "The recommendation service crashed with OOM and may still be restarting or unstable.", "evidence": "recent_output shows normal ListRecommendations serving with cache hits/misses, no crash messages; memory now 0.548% (recovered from 44.7% max)"})
+<<< update_hypothesis
+noted: [rejected] The frontend error rate is actually rising (confirming the alert symptom).
+<<< update_hypothesis
+noted: [confirmed] The recommendation service is far outside its normal range due to the OOM crash after the deploy.
+<<< update_hypothesis
+noted: [rejected] Errors in user requests start in the recommendation service after its OOM crash.
+<<< update_hypothesis
+noted: [rejected] The recommendation service crashed with OOM and may still be restarting or unstable.
+--- agent ---
+The evidence is now clear. Let me summarize:
+
+- **Frontend error rate**: 0.188%, verdict "normal" — the alert symptom is essentially absent (flat trend, max 0.19%).
+- **Recommendation service**: restarted 2x with `java.lang.OutOfMemoryError: Java heap space` at 13:20:58Z, 4 minutes after deploy v2.4 at 13:16:34Z. Its latency went 1.8x baseline starting at 13:20Z.
+- **But**: no failed traces through recommendation (0 of 300), and its recent output shows normal serving with cache hits/misses — it has recovered. Memory is back to 0.548%.
+
+The recommendation service had a real OOM crash caused by the deploy, but it has already recovered and is serving requests without errors. The frontend error rate is not actually abnormal.
+
+LIKELY CAUSE: The recommendation service crashed twice with an OutOfMemoryError (Java heap space) shortly after deploy v2.4, causing a brief latency spike, but it has since recovered and is serving normally; the frontend error rate alert is a false alarm (0.188%, within normal range).
+
+SERVICE: recommendation
+
+CONFIDENCE: medium
+
+EVIDENCE:
+- recommendation restarted 2x with "java.lang.OutOfMemoryError: Java heap space" at 13:20:58Z, 4 min after deploy v2.4 at 13:16:34Z (get_service_health)
+- recommendation latency_p95 339ms = 1.8x baseline, first abnormal at 13:20Z (query_metrics)
+- frontend error_rate now 0.188%, verdict "normal" (normal range 0.0-0.07, trend flat) (query_metrics)
+- get_traces recommendation errors: "no failed traces in the last 15 min", 0 of 300 (0%) (get_traces)
+- recent_output shows normal ListRecommendations serving with cache hits/misses, no crash messages; memory recovered to 0.548% (run_safe_command)
+=== FINDING ===
+{
+  "likely_cause": "The recommendation service crashed twice with java.lang.OutOfMemoryError (Java heap space) shortly after deploy v2.4, causing a brief latency spike, but it has since recovered and is serving normally; the frontend error rate alert is a false alarm.",
+  "service": "recommendation",
+  "confidence": "medium",
+  "evidence": [
+    "recommendation restarted 2x with \"java.lang.OutOfMemoryError: Java heap space\" at 13:20:58Z, 4 min after deploy v2.4 at 13:16:34Z (get_service_health)",
+    "recommendation latency_p95 339ms = 1.8x baseline, first abnormal at 13:20Z (query_metrics)",
+    "frontend error_rate now 0.188%, verdict \"normal\" (normal range 0.0-0.07, trend flat) (query_metrics)",
+    "get_traces recommendation errors: \"no failed traces in the last 15 min\", 0 of 300 (0%) (get_traces)",
+    "recent_output shows normal ListRecommendations serving with cache hits/misses, no crash messages; memory recovered to 0.548% (run_safe_command)"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "rollback_change",
+  "target": "371",
+  "reason": "Recommendation service crashed with OutOfMemoryError 4 minutes after deploy v2.4, and the timing directly implicates the change; rolling back is the least drastic fix since the service has since recovered."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "recommendation restarted 2x with \"java.lang.OutOfMemoryError: Java heap space\" at 13:20:58Z, 4 min after deploy v2.4 at 13:16:34Z (get_service_health)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "recommendation latency_p95 339ms = 1.8x baseline, first abnormal at 13:20Z (query_metrics)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "frontend error_rate now 0.188%, verdict \"normal\" (normal range 0.0-0.07, trend flat) (query_metrics)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "get_traces recommendation errors: \"no failed traces in the last 15 min\", 0 of 300 (0%) (get_traces)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "recent_output shows normal ListRecommendations serving with cache hits/misses, no crash messages; memory recovered to 0.548% (run_safe_command)",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 5,
+  "total": 5,
+  "unchecked": 0,
+  "rate": 1.0
+}

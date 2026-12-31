@@ -49,3 +49,5 @@
 {"id": "56", "changed_at": "2026-12-30 15:46:46.802765+00:00", "service": "ad", "kind": "rollback", "description": "rolled back change 55: ad service v1.8 deployed", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
 {"id": "58", "changed_at": "2026-12-30 16:04:54.621466+00:00", "service": "payment", "kind": "config", "description": "payment config updated", "changed_by": "deploy-bot", "hidden_ref": "paymentFailure"}
 {"id": "59", "changed_at": "2026-12-30 16:10:35.589605+00:00", "service": "payment", "kind": "rollback", "description": "rolled back change 58: payment config updated", "changed_by": "ai-sre-agent", "hidden_ref": "None"}
+{"id": "120", "changed_at": "2026-12-30 16:13:16.727641+00:00", "service": "recommendation", "kind": "config", "description": "recommendation config updated", "changed_by": "deploy-bot", "hidden_ref": "None"}
+{"id": "121", "changed_at": "2026-12-30 17:08:16.727641+00:00", "service": "quote", "kind": "deploy", "description": "quote v1.6 deployed", "changed_by": "deploy-bot", "hidden_ref": "None"}

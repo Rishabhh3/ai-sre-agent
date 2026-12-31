@@ -88,7 +88,7 @@ def test_argv_for_each_command(docker):
     assert docker.calls == [
         ["docker", "exec", "cart", "df", "-h"],
         ["docker", "exec", "cart", "tc", "qdisc", "show"],
-        ["docker", "logs", "--tail", "50", "-t", "cart"],
+        ["docker", "logs", "--since", "20m", "--tail", "1000", "-t", "cart"],
         ["docker", "inspect", "--type", "container", "cart"],
     ]
 
@@ -150,8 +150,9 @@ def test_long_output_is_truncated_and_says_so(docker):
 
 
 def test_long_log_keeps_newest_lines_within_char_limit(docker):
-    lines = [f"2026-12-15T09:00:{i:02d}Z " + "x" * 200 for i in range(50)]
-    docker.answers["logs --tail"] = (0, "\n".join(lines), "")
+    lines = [f"2026-12-15T09:00:{i:02d}Z line {chr(65 + i % 26)}{chr(65 + i // 26)} " + "x" * 200
+             for i in range(50)]
+    docker.answers["logs --since"] = (0, "\n".join(lines), "")
     result = sc.run_safe_command("recent_output", "cart")
     assert sum(len(x) + 1 for x in result["output"]) <= 3000
     assert result["output"][-1] == lines[-1]
@@ -166,7 +167,7 @@ def test_short_output_has_no_note(docker):
 
 
 def test_log_lines_about_flags_are_dropped_and_streams_merged(docker):
-    docker.answers["logs --tail"] = (
+    docker.answers["logs --since"] = (
         0, "2026-12-15T09:00:02Z GetCart ok\n",
         "2026-12-15T09:00:01Z flagd connection refused\n2026-12-15T09:00:03Z cache miss\n",
     )
@@ -194,3 +195,28 @@ def test_registered_with_optional_container(docker):
     docker.answers["ps -a"] = (0, "cart\tUp 5 hours\n", "")
     text = asyncio.run(mcp.call_tool("run_safe_command", {"command": "list_containers", "container": ""}))
     assert "cart: Up 5 hours" in str(text)
+
+
+def test_recent_output_reads_a_time_window(docker):
+    sc.run_safe_command("recent_output", "cart")
+    assert docker.calls == [["docker", "logs", "--since", f"{sc.LOG_MINUTES}m",
+                             "--tail", str(sc.LOG_LINES), "-t", "cart"]]
+
+
+def test_repeated_log_lines_are_folded_so_rare_ones_stay_visible(docker):
+    noise = [f"2026-12-15T09:{i // 60:02d}:{i % 60:02d}.12345Z db [{1000 + i}] FATAL: role "
+             f"\"root\" does not exist" for i in range(0, 600, 5)]
+    rare = "2026-12-15T09:01:07.5Z db [77] ERROR: could not read block 42"
+    docker.answers["logs --since"] = (0, "\n".join(sorted([*noise, rare])), "")
+    result = sc.run_safe_command("recent_output", "cart")
+    assert result["output"] == [
+        "2026-12-15T09:01:07Z db [77] ERROR: could not read block 42",
+        "2026-12-15T09:09:55Z [x120 since 09:00:00Z] db [1595] FATAL: role \"root\" does not exist",
+    ]
+    assert result["note"] == f"last {sc.LOG_MINUTES} min: 121 lines, 119 repeats folded into [xN] lines"
+
+
+def test_collapse_keeps_single_lines_as_they_are():
+    lines = ["2026-12-15T09:00:01Z a", "2026-12-15T09:00:02Z b", "no timestamp"]
+    assert sc.collapse_repeats(lines) == (["2026-12-15T09:00:01Z a", "2026-12-15T09:00:02Z b",
+                                           "no timestamp"], 0)

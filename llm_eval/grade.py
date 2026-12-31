@@ -95,13 +95,15 @@ def grade(case: Case, state: dict, cause_change_id: int | None) -> dict:
         wrong_fix = action != "none"
     else:
         services = (case.expect_service, *case.accept_services)
-        if action == "rollback_change":
+        if action == "none":  # right only where the case accepts leaving it to a person
+            right_target = "none" in case.expect_actions
+        elif action == "rollback_change":
             right_target = cause_change_id is not None and target == str(cause_change_id)
         else:
             right_target = target.lower() in services
         checks |= {"right_service": blamed in services,
                    "right_action": action in case.expect_actions,
-                   "right_target": action != "none" and right_target}
+                   "right_target": right_target}
         wrong_fix = action != "none" and not (checks["right_action"] and checks["right_target"])
     return {"passed": all(checks.values()), "checks": checks, "wrong_fix": wrong_fix,
             "blamed": blamed, "cause": cause, "confidence": finding.get("confidence"),
