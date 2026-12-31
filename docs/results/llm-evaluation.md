@@ -1,12 +1,115 @@
 # LLM evaluation: results
 
 DeepSeek V4 Pro (`deepseek:deepseek-v4-pro`, thinking off), 3 repeats of every recorded
-incident, plus a DeepSeek V4 Pro judge. The current eval has 14 incidents (42 runs); the
-first had 13 (39 runs). How the incidents
-were recorded and how each metric is computed is in
+incident, plus a DeepSeek V4 Pro judge. The current eval has 14 incidents (42 runs), and 4
+new incidents were replayed separately with the previous and the current prompt (12 runs
+each). How the incidents were recorded and how each metric is computed is in
 [../llm-evaluation.md](../llm-evaluation.md).
 
-## Current agent (eval `20261217-loopfix`)
+## Current agent (eval `20261230-no-change`)
+
+### Summary: 14 incidents
+
+The only difference between the two evals is the investigation prompt.
+
+| metric | previous prompt (`20261217-loopfix`) | current prompt (`20261230-no-change`) |
+|---|---|---|
+| **pass@1** (right finding *and* right fix) | 76% (32/42), 95% CI 61–87% | **88%** (37/42), 95% CI 75–95% |
+| standard incidents | 92% (22/24) | 92% (22/24) |
+| hard incidents | 56% (10/18) | **83%** (15/18) |
+| pass@3 (passed at least once in 3 repeats) | 93% (13/14 incidents) | 100% (14/14) |
+| pass^3 (passed in all 3 repeats) | 64% (9/14) | 71% (10/14) |
+| consistent (same answer in all 3 repeats) | 71% (10/14) | 71% (10/14) |
+| false alarms right | 89% (8/9) | 100% (9/9) |
+| **wrong fix** | 5% (2/42) | 2% (1/42) |
+| correct root cause (judge 2/2) | 76% (32/42); mean 1.57 / 2 | 81% (34/42); mean 1.76 / 2 |
+| grounded evidence | 99% (188/190 lines) | 99% (176/177 lines) |
+| cost per run | $0.016 | $0.016 ($0.67 for all 42 runs) |
+| median time per run | 33 s | 26 s |
+
+No run of the current eval ended on an API error.
+
+### What changed in the prompt
+
+The previous prompt allowed NO PROBLEM FOUND when no large abnormality had started after a
+recent change. c16 (high CPU, nothing in the change log) failed 3 of 3 times that way: the
+agent saw the spike and reported no problem. The current prompt says, in general terms:
+
+- a service far outside its normal range is a real problem even if no change explains it;
+- trouble in the monitoring system is not the root cause unless it affects user requests;
+- CPU or memory far above normal, with no rise in traffic, counts as a stuck service.
+
+It names no service, fault or flag.
+
+### Is it really better?
+
+**Not proven.** Three things speak for caution:
+
+1. The 95% intervals overlap (61–87% and 75–95%).
+2. The prompt was written after studying failures on c16 and on the false alarms c01–c03,
+   which are in this benchmark. On the 10 other incidents the gain is 24/30 to 26/30.
+3. It made no difference on new incidents (next section).
+
+### New incidents
+
+Four hard incidents were recorded afterwards, on a different machine with its own baseline,
+and replayed 3 times with each prompt. The rule set beforehand was that the current prompt
+should pass at least 2 more runs than the previous one.
+
+| incident | previous prompt | current prompt |
+|---|---|---|
+| c17 memory leak, no change | 3/3 | 3/3 |
+| c18 payment failures, no change | 3/3 | 3/3 |
+| c19 false alarm, two unrelated changes | 3/3 | 3/3 |
+| c20 constant garbage collection, no change | 3/3 | 3/3 |
+| **total** | **12/12** (95% CI 76–100%) | **12/12** (95% CI 76–100%) |
+| wrong fixes | 0 | 0 |
+| tool calls (all 12 runs) | 65 | 54 |
+| cost (all 12 runs) | $0.176 | $0.151 |
+
+**The rule was not met.** The current prompt was kept anyway, knowing it was a tie. In these
+incidents the logs or errors show the cause, so the previous prompt solves them too; c16
+shows only high CPU, with clean logs and fast requests. A perfect score on new incidents
+that turn out to be easy proves little. The difference in tool calls and cost is too small a
+sample to claim. For c18, reporting the cause and leaving the fix to a person also counts as
+right.
+
+### Per incident
+
+| incident | difficulty | previous | current | judge (current, per repeat) | failures in the current eval |
+|---|---|---|---|---|---|
+| c01 false alarm | standard | 3/3 | 3/3 | 2, 2, 2 | |
+| c02 false alarm, unrelated deploy | standard | 3/3 | 3/3 | 2, 2, 2 | |
+| c03 false alarm, deploy of the alerting service | hard | 2/3 | 3/3 | 2, 2, 2 | |
+| c04 memory leak after a deploy | standard | 3/3 | 3/3 | 2, 2, 2 | |
+| c05 CPU burn after a deploy | standard | 3/3 | 3/3 | 2, 2, 2 | |
+| c06 payment failures after a config change | standard | 3/3 | 3/3 | 2, 2, 2 | |
+| c07 partial payment failures, decoy deploy | hard | 3/3 | 3/3 | 2, 2, 2 | |
+| c08 ad failures after a deploy | standard | 3/3 | 3/3 | 2, 2, 2 | |
+| c09 one product fails after a deploy | standard | 1/3 | 1/3 | 0, 0, 2 | blamed the database twice; once it still proposed the right rollback |
+| c11 cart failures after a config change | standard | 3/3 | 3/3 | 2, 1, 2 | |
+| c12 lock contention after a deploy | hard | 1/3 | 2/3 | 1, 1, 1 | restarted product-catalog instead of rolling back: the one wrong fix |
+| c14 datastore out of memory after a config change | hard | 3/3 | 3/3 | 2, 2, 2 | |
+| c15 config change misroutes checkout's payment calls | hard | 1/3 | 2/3 | 1, 2, 1 | named checkout, then hit the token budget before proposing a fix |
+| c16 CPU burn with no change to blame | hard | 0/3 | 2/3 | 2, 2, 2 | named ad, then hit the tool-call limit before proposing a fix |
+
+### Tried, and not used
+
+- **A prompt rule for errors that name a dependency** (blame a change made minutes before the
+  errors, unless the dependency shows trouble of its own). 33/42 against 32/42, wrong fixes 4
+  against 2, and both target incidents, c09 and c12, stayed at 1/3. Removed.
+- **Telling the agent when a step is its last**, so it can answer before a limit cuts it off
+  as in c15 and c16. Checked with 4 replays per version and limits set low on purpose. In the
+  first version the model still took notes instead of answering, in 3 of 4 runs. The second
+  offers no tools on the last step: all 3 runs that got there answered at once, but one
+  proposed a rollback with high confidence although its own evidence contradicted it. Not
+  merged.
+
+**In the code, but not measured.** The metrics tool now also reports when the current problem
+began, and the log tool covers 20 minutes and folds repeated lines. Replays return each
+tool's output as it was recorded, so only new recordings can measure these.
+
+## Previous prompt (eval `20261217-loopfix`)
 
 ### Summary: 14 incidents
 
@@ -174,13 +277,14 @@ each of them before anything changed; in replay they are counted as failures.
 
 ## Not recorded
 
-16 incidents are defined; 2 could not be recorded fairly and are left out rather than
-recorded without a visible symptom:
+21 incidents are defined; 3 could not be recorded fairly and are left out rather than
+recorded without a clear symptom:
 
 - **c10** (email memory leak): at the fast rate the service crashed and restarted before
   the symptom had lasted 150 s; at the slower rate no symptom showed within 12 minutes.
 - **c13** (international shipping slowdown): only about 1 in 9 load-generator orders
   ships abroad, so the slowdown did not move the shipping metrics within 15 minutes.
+- **c21** (cart errors with no change to blame): two attempts were rejected as unfair.
 
 c09 (failures for a single product) was left out of the first two evals too. Its fault
 is switched through a targeting rule (on for one product only), which overrides the
@@ -190,7 +294,13 @@ flag UI does, and c09 was recorded (above).
 
 ## Caveats
 
-- **Small sample.** 14 incidents; the 95% interval on pass@1 is 61–87%.
+- **Small sample.** 14 incidents; the 95% interval on pass@1 is 75–95%.
+- **The model knows the demo.** The shop is a public project, and the model sometimes
+  recognises it from its training data. In 2 of the 24 replays of new incidents (c18, previous
+  prompt) it guessed that a feature flag was involved, and one of them calls the error a
+  known pattern of the demo. No tool result it was shown mentions a flag, so this is not a
+  leak from the tools, but it can make the shop's incidents easier than those of a private
+  system.
 - **Same model as judge.** The judge is DeepSeek V4 Pro, like the agent, and may favour
   answers written like its own. It is given the ground truth and a fixed rubric; the
   pass, wrong-fix and grounding numbers are graded by code and do not depend on it.
@@ -208,5 +318,6 @@ uv run python -m llm_eval.judge --eval-id E
 uv run python -m llm_eval.summarize --eval-id E
 ```
 
-The snapshots are in `datasets/incidents/`, so the runs need neither the demo nor
+The snapshots are in `datasets/incidents/` (the new incidents in `datasets/unseen/`, replayed
+with `--dataset datasets/unseen`), so the runs need neither the demo nor
 Docker; only an API key.
