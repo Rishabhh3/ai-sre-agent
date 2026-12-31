@@ -55,8 +55,9 @@ each capture. On a false alarm, it captures again if the shop was disturbed.
 
 ## The incidents
 
-[`llm_eval/cases.py`](../llm_eval/cases.py) defines 16 incidents. 14 were recorded; the
-other 2 never showed a lasting symptom and are left out (see the
+[`llm_eval/cases.py`](../llm_eval/cases.py) defines 21 incidents. 14 make up the
+benchmark below, and 4 more (c17–c20, in `datasets/unseen/`) test changes on incidents they
+were not written from. The other 3 could not be recorded fairly and are left out (see the
 [results](results/llm-evaluation.md#not-recorded)).
 
 | kind | cases | what a right answer is |

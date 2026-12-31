@@ -48,12 +48,12 @@
   </p>
 
   <div class="tiles" aria-label="Headline numbers">
-    <div class="tile"><span class="num" data-stat="pass1">79%</span><span class="label">pass@1 on <span data-stat="runs">42</span> replayed incident runs</span></div>
-    <div class="tile"><span class="num" data-stat="standard">100%</span><span class="label">of standard incidents solved</span></div>
+    <div class="tile"><span class="num" data-stat="pass1">88%</span><span class="label">pass@1 on <span data-stat="runs">42</span> replayed incident runs</span></div>
+    <div class="tile"><span class="num" data-stat="standard">92%</span><span class="label">of standard incidents solved</span></div>
     <div class="tile"><span class="num" data-stat="grounded">99%</span><span class="label">of evidence lines grounded in tool output</span></div>
     <div class="tile"><span class="num">4 / 4</span><span class="label">live fault tests: fixed and verified</span></div>
     <div class="tile"><span class="num" data-stat="cost">$0.016</span><span class="label">model cost per investigation</span></div>
-    <div class="tile"><span class="num">301</span><span class="label">automated tests</span></div>
+    <div class="tile"><span class="num">355</span><span class="label">automated tests</span></div>
   </div>
 
   <div class="grid three">
@@ -485,7 +485,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
           <li><strong>The symptom must last 150 s</strong>, like an alert rule's <code>for:</code> clause, so the evidence exists when the agent looks.</li>
           <li><strong>The recorder's own load.</strong> An early 8-way parallel capture coincided with slowdowns in several services. The capture was cut to 448 calls at 2 at a time, and each recording stores what was abnormal just before and after it; a disturbed false alarm is recaptured.</li>
           <li><strong>Cleanup</strong> turns the fault off, restarts what the fault left behind, and deletes the change-log rows the case made.</li>
-          <li><strong>Left out, not faked.</strong> 2 of 16 defined incidents never showed a lasting symptom and are excluded.</li>
+          <li><strong>Left out, not faked.</strong> 3 of 21 defined incidents are excluded: 2 never showed a lasting symptom, and 1 could not be recorded fairly.</li>
         </ul>
       </div>
     </details>
@@ -496,14 +496,13 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
 <section id="results" tabindex="-1" aria-labelledby="results-h">
   <h2 id="results-h">Benchmark results</h2>
   <p class="muted">DeepSeek V4 Pro (thinking off), 14 incidents × 3 repeats = 42 runs in the current eval; the tiles
-  show it. The charts compare the first eval ("before") with the current one ("after") on the 13 incidents both
-  have, around the loop-guard fix described below. c09 was recorded later and is in the current eval only. All
-  numbers on this page are computed from the run records.</p>
+  show it. The charts compare the previous prompt ("before") with the current one ("after") on the same
+  14 incidents. All numbers in the tiles and charts are computed from the run records.</p>
 
   <div class="tiles" id="result-tiles"></div>
 
   <div class="chart" id="chart-metrics">
-    <h3>Before and after the loop-guard fix</h3>
+    <h3>Before and after the prompt fix</h3>
     <ul class="legend">
       <li><span class="swatch" style="background:var(--series-1)"></span>Before</li>
       <li><span class="swatch" style="background:var(--series-2)"></span>After</li>
@@ -531,16 +530,32 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
   <div class="grid wide">
     <div class="card">
       <h3 style="margin-top:0">What the fix was</h3>
-      <p>Older tool results are digested out of the model's context to keep cost flat. When the agent needed an old
-      detail it asked for the call again; the guard refused it with "the result is above", which was no longer true,
-      and three such repeats anywhere in a run stopped it, even while it was making progress. Now a repeat gets the
-      earlier result back, and the run stops only after 3 rounds in a row that run nothing new.</p>
+      <p>The old prompt allowed NO PROBLEM FOUND when no large abnormality had started after a recent change.
+      In c16 the agent saw a CPU spike that no change explained, and reported no problem. Now a service far
+      outside its normal range is a real problem even without a change to blame, and trouble in the monitoring
+      system is not the root cause unless it affects users. No service or fault is named.</p>
     </div>
     <div class="card">
       <h3 style="margin-top:0">How sure is the gain?</h3>
-      <p>The direct effect is clear: loop-guard stops fell from 4 to 1 and wrong fixes halved. The pass@1 gain alone
-      (74% → 79%) is within the overlapping 95% intervals of a 13-incident sample, and it was measured on the
-      incidents that revealed the problem. The hard reasoning cases did not move.</p>
+      <p><strong>Not proven.</strong> The 95% intervals overlap (61–87% and 75–95%), and the prompt was written after
+      studying failures on these same incidents. On the 10 incidents it was not written from, the gain is
+      24/30 to 26/30.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">The test on new incidents: a tie</h3>
+      <p>Four hard incidents were recorded afterwards: three faults with no change to blame, and a false alarm
+      with two unrelated changes. Both prompts passed <strong>12 of 12</strong> runs, so the gain did not show up.
+      The logs or errors in these incidents reveal the cause, which made them too easy to separate the prompts.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">What did not help</h3>
+      <ul>
+        <li><strong>A rule for errors that name a dependency:</strong> 33/42 against 32/42, with 4 wrong fixes
+        against 2. Removed.</li>
+        <li><strong>Announcing the last step</strong>, so a limit cannot cut off a ready answer. Withholding the tools
+        fixed the cut-off in a small test, but one run then proposed a rollback with high confidence against
+        its own evidence. Not merged.</li>
+      </ul>
     </div>
   </div>
 </section>
@@ -549,7 +564,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
 <section id="case-study" tabindex="-1" aria-labelledby="case-study-h">
   <h2 id="case-study-h">Case study: when the runs that failed reasoned better</h2>
   <p class="muted">c09, recorded after the main evals: a product-catalog deploy makes lookups of one product fail.
-  It passed 1 of 3 runs. The score said "weak on c09"; the transcripts said something else.</p>
+  It passed 1 of 3 runs, and still does with the current prompt. This is what the first three runs showed. The score said "weak on c09"; the transcripts said something else.</p>
 
   <div class="grid three">
     <div class="card">
@@ -596,17 +611,18 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
 
   <div class="grid wide" style="margin-top:1rem">
     <div class="card">
-      <h3 style="margin-top:0">What changed (built, not yet measured)</h3>
+      <h3 style="margin-top:0">What was tried</h3>
       <ul>
         <li><strong>A prompt rule</strong>, naming no service or fault: if errors start in a service and a change
         to that service came minutes before the first error, blame that change, unless the dependency shows
-        trouble of its own (its own errors, abnormal metrics, other clients failing).</li>
+        trouble of its own (its own errors, abnormal metrics, other clients failing). <em>Measured: no gain.</em>
+        c09 stayed at 1 of 3 and wrong fixes went from 2 to 4 of 42, so the rule was removed.</li>
         <li><strong>A log tool change</strong>: the last 20 minutes, with lines that differ only in numbers and
         ids folded into one, like <code>[x239 since 05:17:46Z] FATAL: role "root" does not exist</code>.
-        A rare error now stays visible.</li>
+        A rare error now stays visible. <em>In use, not yet measured.</em></li>
       </ul>
-      <p class="small muted">Both are unit-tested. The benchmark run is pending: snapshots store each tool's
-      output, so the log change can only be measured on incidents recorded again.</p>
+      <p class="small muted">Snapshots store each tool's output, so the log change can only be measured on
+      incidents recorded again.</p>
     </div>
     <div class="card">
       <h3 style="margin-top:0">Lessons</h3>
@@ -637,7 +653,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
   <div class="accordion" aria-labelledby="interview-h">
     <details>
       <summary>Give me the 60-second version.<span class="tag">overview</span></summary>
-      <div class="body"><p>It is an on-call agent for a microservice shop: the OpenTelemetry Demo, about 25 containers. An alert comes in, and a LangGraph state machine runs triage in code. Then an LLM investigates with five read-only tools over MCP: metrics judged against a recorded baseline, traces, the change log and container diagnostics, stating a hypothesis with every call. It concludes in a structured finding, proposes one fix and waits for a person to approve it. Then it applies the fix, verifies recovery and writes a report.</p><p>I test it two ways: live end-to-end fault tests (4 of 4 fixed and verified), and a record-and-replay benchmark: 76% pass@1 over 42 runs, with 5% wrong fixes.</p></div>
+      <div class="body"><p>It is an on-call agent for a microservice shop: the OpenTelemetry Demo, about 25 containers. An alert comes in, and a LangGraph state machine runs triage in code. Then an LLM investigates with five read-only tools over MCP: metrics judged against a recorded baseline, traces, the change log and container diagnostics, stating a hypothesis with every call. It concludes in a structured finding, proposes one fix and waits for a person to approve it. Then it applies the fix, verifies recovery and writes a report.</p><p>I test it two ways: live end-to-end fault tests (4 of 4 fixed and verified), and a record-and-replay benchmark: 88% pass@1 over 42 runs on 14 known incidents, with 1 wrong fix. On 4 new incidents it passed 12 of 12, but so did the previous prompt.</p></div>
     </details>
     <details>
       <summary>Why a state machine instead of letting the model drive?<span class="tag">design</span></summary>
@@ -656,12 +672,20 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
       <div class="body"><p>Live runs are slow and no two see the same shop. Mocks are not real data. Recording gives real tool output, and every repeat, and any model, sees identical evidence, at about 30 s and $0.016 per run. The replay toolbox behaves like the real server: defaults, validation errors and unknown services. The cost is that snapshots are frozen: a model that would have waited and looked again sees the same numbers. Live tests cover that part.</p></div>
     </details>
     <details>
-      <summary>Is 76% good? What fails?<span class="tag">results</span></summary>
-      <div class="body"><p>Standard incidents pass 92% of the time and hard ones 56%. The 95% interval is 61-87%, because 14 incidents is a small sample, and they are my own incidents, so they are not comparable with public benchmarks. The failures cluster in a few patterns. Errors can name a dependency: the database in c09 and c12. A fault can have no change to blame (c16). A misrouted dependency is another (c15). Wrong fixes are 2 of 42, and a person sees every fix before it is applied.</p></div>
+      <summary>Is 88% good? What fails?<span class="tag">results</span></summary>
+      <div class="body"><p>Standard incidents pass 92% of the time and hard ones 83%. The 95% interval is 75-95%, because 14 incidents is a small sample, and they are my own incidents, so they are not comparable with public benchmarks. Five of 42 runs failed. Twice the agent blamed the database named in an error (c09). Once it restarted a service instead of rolling back its deploy (c12), the one wrong fix. Twice it named the right service but hit a limit before proposing a fix (c15, c16). A person sees every fix before it is applied.</p></div>
+    </details>
+    <details>
+      <summary>You went from 76% to 88%. Did the agent really get better?<span class="tag">results</span></summary>
+      <div class="body"><p>I can't claim that. The intervals overlap, and I wrote the prompt fix after reading failures on those same incidents. So I recorded 4 new ones and set the rule beforehand: the new prompt had to pass at least 2 more runs. Both prompts passed 12 of 12. I kept the fix, because it corrects a real gap in the instructions, and I report it as a tie. The new incidents were also too easy: their logs show the cause. The next test needs harder ones.</p></div>
+    </details>
+    <details>
+      <summary>What did you try that did not work?<span class="tag">results</span></summary>
+      <div class="body"><p>A prompt rule to blame a recent change when errors name a dependency. It scored 33/42 against 32/42 with more wrong fixes, so I removed it. I also told the agent when a step was its last, because two runs were cut off with the answer ready. My fake model obeyed, but the real one kept taking notes. Withholding the tools fixed that, but then one run proposed a rollback with high confidence against its own evidence, so I did not merge it. The lesson: enforce limits in code, and test with the real model.</p></div>
     </details>
     <details>
       <summary>How do you make sure the test does not leak the answer?<span class="tag">evaluation</span></summary>
-      <div class="body"><p>Faults come from the demo's feature-flag service, which is hidden from every tool. A final filter scrubs any trace of it from tool output, and the recorder refuses to save a snapshot with flag text in it. The prompts describe method only and name no service or fault. Every fix I made after a failure is general: none names a service, fault or flag.</p></div>
+      <div class="body"><p>Faults come from the demo's feature-flag service, which is hidden from every tool. A final filter scrubs any trace of it from tool output, and the recorder refuses to save a snapshot with flag text in it. The prompts describe method only and name no service or fault. Every fix I made after a failure is general: none names a service, fault or flag. One limit remains: the demo is public, and the model sometimes recognises it from its training data. In 2 replays of a new incident it guessed a feature flag, although no tool result mentions one.</p></div>
     </details>
     <details>
       <summary>The judge is the same model as the agent. Isn't that biased?<span class="tag">evaluation</span></summary>
@@ -689,7 +713,7 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
     </details>
     <details>
       <summary>What would it take to run this in production?<span class="tag">next steps</span></summary>
-      <div class="body"><p>A real alert source, such as an Alertmanager webhook. Actions for Kubernetes, where scaling means replicas. A rolling baseline that follows slow drift. Authentication on the approval page. And a larger benchmark of unseen incidents, to measure changes honestly rather than on the incidents that revealed the problem.</p></div>
+      <div class="body"><p>A real alert source, such as an Alertmanager webhook. Actions for Kubernetes, where scaling means replicas. A rolling baseline that follows slow drift. Authentication on the approval page. And a larger benchmark of harder unseen incidents: the first 4 were too easy to separate two prompts.</p></div>
     </details>
   </div>
 </section>
@@ -701,9 +725,10 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
     <div class="card">
       <h3 style="margin-top:0">Known limits</h3>
       <ul>
-        <li><strong>Small sample.</strong> 14 recorded incidents; the pass@1 interval spans about 25 points.</li>
+        <li><strong>Small sample.</strong> 14 benchmark incidents; the pass@1 interval spans about 20 points.</li>
         <li><strong>Same model as judge.</strong> The judge may favour answers written like its own; pass, wrong-fix and grounding are graded by code.</li>
         <li><strong>Custom incidents</strong>, not a public benchmark: not comparable with published numbers.</li>
+        <li><strong>A public demo.</strong> The model sometimes recognises the shop from its training data, which can make it easier than a private system.</li>
         <li><strong>Frozen snapshots.</strong> A replayed model that would have waited and looked again sees the same numbers.</li>
         <li><strong>Vertical scaling only</strong>: the demo's containers have fixed names, so there are no replicas to add.</li>
         <li><strong>Grounding checks numbers, not claims.</strong> A real number quoted for the wrong service still passes.</li>
@@ -712,11 +737,10 @@ REPORT        reports/&lt;time&gt;-&lt;run&gt;.md (also in Postgres)          co
     <div class="card">
       <h3 style="margin-top:0">Next steps</h3>
       <ul>
-        <li>Measure the two changes built after c09 (the dependency rule and the log tool), on incidents recorded again with the new tool.</li>
-        <li>Hard reasoning cases: errors that name a dependency (c09, c12: blame the deploy that started them, not the database) and faults with nothing in the change log to blame.</li>
-        <li>Tell the agent the monitoring stack is not part of the service under alert (two false-alarm misses blamed Jaeger).</li>
+        <li>Measure the newer log and metrics tools on incidents recorded again with them.</li>
+        <li>Hard reasoning cases: errors that name a dependency (c09, c12: blame the deploy that started them, not the database).</li>
         <li>Compare models on the same snapshots, local ones included.</li>
-        <li>Record the 2 missing incidents and add new, unseen ones to test the fix honestly.</li>
+        <li>Record harder unseen incidents, hard enough to separate two versions of the agent.</li>
         <li>A rolling baseline, so normal ranges follow slow drift.</li>
       </ul>
     </div>

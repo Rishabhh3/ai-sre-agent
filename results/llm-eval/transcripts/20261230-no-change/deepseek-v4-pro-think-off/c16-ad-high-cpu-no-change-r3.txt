@@ -1,0 +1,150 @@
+# c16-ad-high-cpu-no-change | deepseek-v4-pro-think-off | repeat 3 | 2026-12-30T17:10:08Z
+passed: False {'completed': True, 'right_service': True, 'right_action': False, 'right_target': False}
+
+--- user ---
+ALERT: frontend latency is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"1 of 23 services looks unusual","unusual":[{"service":"ad","reasons":["cpu 397.1% of one core (high) vs baseline avg 1.07% (371.1x)"],"cpu_pct_of_core":{"now":397.1,"now_in_words":"397.1% of one core (high)","baseline_avg":1.07,"baseline_max":1.91}}],"normal":["astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":0,"changes":[]}
+>>> query_metrics({"hypothesis": "Check which services have abnormal metrics now to find what is affected by the frontend latency alert."})
+<<< query_metrics
+{"summary":"4 abnormal metric(s) in 4 of 23 services: ad, checkout, frontend, jaeger","window":"2026-12-16T17:02Z to 2026-12-16T17:32Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad cpu: now 396.0 % of one core, normal 0.35-1.91: ABOVE NORMAL (370.4x baseline), rising; abnormal for 2 of 30 min, first at 17:31Z","checkout error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 7 of 30 min, first at 17:03Z","frontend error_rate: now 0.0 % of requests, normal 0-0.07: normal now; was abnormal for 5 of 30 min, first at 17:04Z","jaeger memory: now 53.3 % of memory limit, normal 44.7-45.2: normal now; was abnormal for 5 of 30 min, first at 17:06Z"],"normal":["astronomy-db","cart","currency","email","frontend-proxy","grafana","image-provider","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+--- agent ---
+The alert is about frontend latency, but the overview shows no latency abnormality for frontend. The ad service has CPU at 396% (370x baseline), which is a huge abnormality. Let me check the ad service and frontend latency.
+>>> query_metrics({"service": "frontend", "metric": "latency_p95", "hypothesis": "Confirm whether frontend latency is actually rising as the alert claims."})
+>>> query_metrics({"service": "ad", "hypothesis": "Check the ad service's full metrics to understand its CPU spike and whether it affects user requests."})
+<<< query_metrics
+{"service":"frontend","window":"2026-12-16T17:03Z to 2026-12-16T17:33Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":339.0,"min":218.0,"max":339.0,"trend":"flat","baseline":266.0,"normal_range":[196.0,360.0],"verdict":"normal"}}}
+<<< query_metrics
+{"service":"ad","window":"2026-12-16T17:03Z to 2026-12-16T17:33Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":9.67,"min":6.6,"max":28.6,"trend":"flat","baseline":9.5,"normal_range":[5.7,36.6],"verdict":"normal"},"error_rate":{"unit":"% of requests","now":0.0,"min":0.0,"max":0.0,"trend":"flat","baseline":0.0,"normal_range":[0.0,0.0],"verdict":"normal"},"request_rate":{"unit":"req/s","now":0.375,"min":0.371,"max":0.496,"trend":"flat","baseline":0.4,"normal_range":[0.15,0.49],"verdict":"normal"},"cpu":{"unit":"% of one core","now":396.0,"min":0.836,"max":396.0,"trend":"rising","now_in_words":"396% of one core (high)","baseline":1.07,"normal_range":[0.35,1.91],"verdict":"ABOVE NORMAL (370.5x baseline)","first_abnormal_at":"2026-12-16T17:31Z","abnormal_for":"3 of 30 min"},"memory":{"unit":"% of memory limit","now":67.1,"min":67.0,"max":67.1,"trend":"flat","baseline":66.5,"normal_range":[66.3,67.2],"verdict":"normal"}}}
+--- agent ---
+Frontend latency is normal (339ms, within normal range 196-360). The alert's symptom is essentially absent. The ad service has a massive CPU spike (396% vs baseline 1.07%) that started at 17:31Z, but its request rate is tiny (0.375 req/s) and latency/errors are normal.
+
+The ad service CPU spike started only 1-2 minutes ago. Let me check if the ad service handles real user requests and what's causing the CPU spike.
+>>> get_traces({"service": "ad", "hypothesis": "Check whether the ad service handles real user requests and whether its CPU spike is causing errors or slowdowns."})
+>>> run_safe_command({"command": "recent_output", "container": "ad", "hypothesis": "Check the ad service's recent output for crash messages or errors explaining the CPU spike."})
+<<< get_traces
+{"service":"ad","kind":"errors","window":"2026-12-16T17:16:48Z to 2026-12-16T17:31:48Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 299 (0%)","recent_sample_since":"2026-12-16T17:20:35Z","summary":"no failed traces in the last 15 min","noise_excluded":"none"}
+<<< run_safe_command
+{"command":"recent_output","container":"ad","output":["2026-12-16T17:32:20.640275386Z 2026-12-16 17:32:20 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=d730636e6389c824f718598bc8f358ec span_id=294f3a232cb8cafa trace_flags=01 ","2026-12-16T17:32:25.058624054Z 2026-12-16 17:32:25 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 1 ms trace_id=1c633936b9685777e9bc08a7df72562e span_id=48f36335fda1a889 trace_flags=01 ","2026-12-16T17:32:25.431576346Z 2026-12-16 17:32:25 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=33e3d591da182c37c55e7a20f88bfdf0 span_id=2f4275db83fa52c1 trace_flags=01 ","2026-12-16T17:32:36.885314462Z 2026-12-16 17:32:36 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=01c6a133b9a00cc17475472c9f4b14e4 span_id=0e816fc2bf9ddbdc trace_flags=01 ","2026-12-16T17:32:37.130363712Z 2026-12-16 17:32:37 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=f1ae089c495b6fb3a55e0a9a248156bc span_id=ccd26a081ebcf2a9 trace_flags=01 ","2026-12-16T17:32:45.290418216Z 2026-12-16 17:32:45 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 4 ms trace_id=50f0fe477474fc8ba4503bbaa0817030 span_id=c230138a7c1eb526 trace_flags=01 ","2026-12-16T17:32:45.812081008Z 2026-12-16 17:32:45 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=21e0e19952e3f2c6c02de07625be7d91 span_id=617af03379e0c2e7 trace_flags=01 ","2026-12-16T17:32:53.391495595Z 2026-12-16 17:32:53 - oteldemo.AdService - Served 1 ads for context keys [assembly] in 0 ms trace_id=ce0f3d6fec54341e56bbf1908086f083 span_id=fce41fde9e17b987 trace_flags=01 ","2026-12-16T17:32:54.846128013Z 2026-12-16 17:32:54 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=a5412a0adf34dc3324af3962ab9778c4 span_id=e5a70310bae96154 trace_flags=01 ","2026-12-16T17:32:55.765536096Z 2026-12-16 17:32:55 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=c5621a171c45b3f0add3ac432a5cc3aa span_id=a0c337fe034102d3 trace_flags=01 ","2026-12-16T17:33:00.375450751Z 2026-12-16 17:33:00 - oteldemo.AdService - Served 1 ads for context keys [telescopes] in 1 ms trace_id=49e7246b307f11d0d50f1f589b573a45 span_id=7de0cd79f45fe680 trace_flags=01 ","2026-12-16T17:33:05.408566378Z 2026-12-16 17:33:05 - oteldemo.AdService - Served 2 random ads in 8 ms trace_id=50166ad94f32bd5dd8f1b64362dff675 span_id=c48e3f6a451979e8 trace_flags=01 ","2026-12-16T17:33:08.435532088Z 2026-12-16 17:33:08 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 2 ms trace_id=5ab7041b17a767515515010a0d0a8b82 span_id=47a2041d945dd600 trace_flags=01 ","2026-12-16T17:33:09.106143047Z 2026-12-16 17:33:09 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=3eccad1fc32116ab66b5796b144a4d81 span_id=32f1869ea165032f trace_flags=01 "],"note":"output truncated: showing the newest 14 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The ad service is serving requests normally (0-8ms, no errors), and its request rate is tiny (0.375 req/s). The CPU spike at 396% started at 17:31Z, but the service is functioning fine — no crashes, no errors, requests are fast.
+
+The ad service's CPU spike is real and large (370x baseline), but it's not causing any user-facing problem: latency normal, error rate 0%, requests fast. The frontend latency alert itself is not confirmed (339ms is within normal range).
+
+Let me check the frontend traces to see if there's any actual slowdown affecting users, and check the ad service's CPU more carefully — a 396% CPU with only 0.375 req/s is suspicious. Let me look at what's consuming CPU.
+>>> get_traces({"hypothesis": "Check whether frontend requests are actually slow or failing for users.", "kind": "slow", "service": "frontend"})
+>>> run_safe_command({"command": "list_containers", "hypothesis": "Check whether the ad container has restarted or is in an unusual state explaining the CPU spike."})
+<<< get_traces
+{"service":"frontend","kind":"slow","window":"2026-12-16T17:16:54Z to 2026-12-16T17:31:54Z (15 min, ending 60 s ago so traces are complete)","summary":"the 20 slowest of 570 sampled traces through frontend","operations":[{"operation":"GET /api/recommendations","traces":20,"avg_ms":745.2,"max_ms":1023.7,"recent_p95_ms":1006.7,"baseline_p95_ms":661.5,"over_baseline_p95":"11 of these 20 traces","verdict":"SLOWER THAN NORMAL: recent p95 1007 ms is 1.5x the baseline p95 (662 ms)","time_by_service":{"product-catalog":"1614.3 ms (77%), baseline p95 918.2 ms (SLOWER THAN NORMAL)","frontend":"403.6 ms (19%), baseline p95 121.9 ms (SLOWER THAN NORMAL)","recommendation":"69.9 ms (3%), baseline p95 44.2 ms (SLOWER THAN NORMAL)","currency":"0.1 ms (0%), baseline p95 0.1 ms"}}],"note":"each operation is judged by its recent p95 against the baseline p95 of the same operation (not the average: the slowest traces are always above average). time_by_service is self-time (a span's time minus its children's) per trace, with each service's share of all work; parallel calls add up, so it can exceed avg_ms","noise_excluded":"none"}
+<<< run_safe_command
+{"command":"list_containers","container":null,"output":["ad: Up 14 hours (healthy)","astronomy-db: Up 34 hours (healthy)","cart: Up 47 minutes","checkout: Up 26 hours (healthy)","currency: Up 34 hours (healthy)","email: Up 2 hours (healthy)","frontend-proxy: Up 26 hours (healthy)","frontend: Up 34 hours (healthy)","grafana: Up 27 hours","image-provider: Up 34 hours (healthy)","jaeger: Up 24 hours","load-generator: Up 34 hours (healthy)","opamp-server: Up 34 hours (healthy)","opensearch: Up 25 hours (healthy)","otel-collector: Up 26 hours","payment: Up 14 hours (healthy)","product-catalog: Up 34 hours (healthy)","prometheus: Up 26 hours","quote: Up 5 hours (healthy)","recommendation: Up 4 hours (healthy)","shipping: Up 34 hours (healthy)","telemetry-docs: Up 34 hours (healthy)","valkey-cart: Up About an hour (healthy)"]}
+--- agent ---
+Interesting. The frontend slow traces show `GET /api/recommendations` is SLOWER THAN NORMAL (p95 1007ms vs baseline 662ms), and the time is dominated by **product-catalog** (77% of time, 1614ms vs baseline 918ms — SLOWER THAN NORMAL).
+
+So there IS a real slowdown, but it's in product-catalog, not frontend. The frontend latency alert is a symptom of product-catalog being slow. Let me check product-catalog's metrics and traces.
+>>> query_metrics({"hypothesis": "Check product-catalog's metrics to confirm it is the source of the slowdown.", "service": "product-catalog"})
+>>> get_traces({"hypothesis": "Check where product-catalog requests are slow or failing to find the origin.", "service": "product-catalog"})
+<<< query_metrics
+{"service":"product-catalog","window":"2026-12-16T17:03Z to 2026-12-16T17:33Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"latency_p95":{"unit":"ms (server p95)","now":373.0,"min":281.0,"max":391.0,"trend":"flat","baseline":335.0,"normal_range":[268.0,396.0],"verdict":"normal"},"error_rate":{"unit":"% of requests","now":0.0,"min":0.0,"max":0.0,"trend":"flat","baseline":0.0,"normal_range":[0.0,0.0],"verdict":"normal"},"request_rate":{"unit":"req/s","now":5.01,"min":4.9,"max":5.34,"trend":"flat","baseline":4.83,"normal_range":[1.88,5.43],"verdict":"normal"},"cpu":{"unit":"% of one core","now":31.3,"min":23.4,"max":31.9,"trend":"flat","now_in_words":"31.3% of one core (high)","baseline":25.4,"normal_range":[9.66,39.5],"verdict":"normal"},"memory":{"unit":"% of memory limit","now":61.1,"min":59.2,"max":89.1,"trend":"flat","baseline":78.4,"normal_range":[48.1,99.2],"verdict":"normal"}}}
+<<< get_traces
+{"service":"product-catalog","kind":"errors","window":"2026-12-16T17:17:00Z to 2026-12-16T17:32:00Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"0 of 300 (0%)","recent_sample_since":"2026-12-16T17:28:48Z","summary":"no failed traces in the last 15 min","noise_excluded":"none"}
+--- agent ---
+Product-catalog's own metrics are all normal (latency 373ms within 268-396, error 0%, CPU 31% within range). No errors. So product-catalog is not actually degraded at the service level — its latency is normal.
+
+The slow trace showed product-catalog self-time at 1614ms vs baseline 918ms, but that's the *slowest* 20 traces (always above average). The service-level p95 is normal. This is likely just the tail of the distribution, not a real problem.
+
+Let me reconsider. The frontend latency alert: frontend p95 is 339ms (normal). The slow traces show the slowest requests are slower than baseline, but that's expected for the slowest 20 of 570 traces.
+
+The only genuinely abnormal thing in the whole system is the **ad service CPU at 396% (370x baseline)**. But ad serves requests in 0-8ms with 0 errors, and its request rate is tiny. The CPU spike started at 17:31Z, only ~2 minutes ago.
+
+Let me check the ad service's CPU more carefully — is it climbing toward a limit, or is it a transient spike? And check if there's a recent change to ad.
+>>> query_metrics({"hypothesis": "Check whether the ad service CPU is climbing toward its limit or is a transient spike.", "metric": "cpu", "service": "ad", "minutes": 60})
+>>> run_safe_command({"command": "container_config", "container": "ad", "hypothesis": "Check the ad container config for CPU limits or unusual settings explaining the spike."})
+<<< query_metrics
+{"service":"ad","window":"2026-12-16T17:03Z to 2026-12-16T17:33Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"cpu":{"unit":"% of one core","now":396.0,"min":0.836,"max":396.0,"trend":"rising","now_in_words":"396% of one core (high)","baseline":1.07,"normal_range":[0.35,1.91],"verdict":"ABOVE NORMAL (370.5x baseline)","first_abnormal_at":"2026-12-16T17:31Z","abnormal_for":"3 of 30 min"}}}
+<<< run_safe_command
+{"command":"container_config","container":"ad","output":["image: ghcr.io/open-telemetry/demo:latest-ad","command: ./build/install/opentelemetry-demo-ad/bin/Ad","restart policy: unless-stopped","env:","  OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION=explicit_bucket_histogram","  AD_PROMETHEUS_PORT=9465","  OTEL_CONFIG_FILE=/otel-config.yml","  OTEL_SERVICE_NAME=ad","  _JAVA_OPTIONS","  AD_PORT=9555","  OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative","  OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318","  OTEL_RESOURCE_ATTRIBUTES=service.namespace=opentelemetry-demo,service.version=3.2.0,service.criticality=medium","  PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","  JAVA_HOME=/opt/java/openjdk","  LANG=en_US.UTF-8","  LANGUAGE=en_US:en","  LC_ALL=en_US.UTF-8","  JAVA_VERSION=jdk-24.0.2+12","  JAVA_TOOL_OPTIONS=-javaagent:/usr/src/app/opentelemetry-javaagent.jar -Xmx128m -Xss512k -XX:TieredStopAtLevel=1","  MALLOC_ARENA_MAX=2"]}
+--- agent ---
+The ad service is a Java app with `-Xmx128m` (128MB heap limit). The CPU spike to 396% started at 17:31Z and is rising. This is a Java application — a sudden CPU spike to ~4 cores with a tiny request rate (0.375 req/s) strongly suggests a **garbage collection thrash** or an infinite loop / busy-wait, not normal request processing.
+
+The ad service's memory is capped at 128MB heap. Let me check the ad service's memory metric and recent output to see if it's GC thrashing.
+>>> query_metrics({"hypothesis": "Check whether the ad service memory is near its 128MB heap limit, indicating GC thrash causing the CPU spike.", "metric": "memory", "service": "ad"})
+>>> run_safe_command({"command": "recent_output", "container": "ad", "hypothesis": "Check the ad service output for GC messages or errors explaining the CPU spike."})
+<<< query_metrics
+{"service":"ad","window":"2026-12-16T17:03Z to 2026-12-16T17:33Z (30 min, a point every 1 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","metrics":{"memory":{"unit":"% of memory limit","now":67.1,"min":67.0,"max":67.1,"trend":"flat","baseline":66.5,"normal_range":[66.3,67.2],"verdict":"normal"}}}
+<<< run_safe_command
+Already called with these arguments, so it was not run again. The earlier result:
+{"command":"recent_output","container":"ad","output":["2026-12-16T17:32:20.640275386Z 2026-12-16 17:32:20 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=d730636e6389c824f718598bc8f358ec span_id=294f3a232cb8cafa trace_flags=01 ","2026-12-16T17:32:25.058624054Z 2026-12-16 17:32:25 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 1 ms trace_id=1c633936b9685777e9bc08a7df72562e span_id=48f36335fda1a889 trace_flags=01 ","2026-12-16T17:32:25.431576346Z 2026-12-16 17:32:25 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=33e3d591da182c37c55e7a20f88bfdf0 span_id=2f4275db83fa52c1 trace_flags=01 ","2026-12-16T17:32:36.885314462Z 2026-12-16 17:32:36 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=01c6a133b9a00cc17475472c9f4b14e4 span_id=0e816fc2bf9ddbdc trace_flags=01 ","2026-12-16T17:32:37.130363712Z 2026-12-16 17:32:37 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=f1ae089c495b6fb3a55e0a9a248156bc span_id=ccd26a081ebcf2a9 trace_flags=01 ","2026-12-16T17:32:45.290418216Z 2026-12-16 17:32:45 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 4 ms trace_id=50f0fe477474fc8ba4503bbaa0817030 span_id=c230138a7c1eb526 trace_flags=01 ","2026-12-16T17:32:45.812081008Z 2026-12-16 17:32:45 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=21e0e19952e3f2c6c02de07625be7d91 span_id=617af03379e0c2e7 trace_flags=01 ","2026-12-16T17:32:53.391495595Z 2026-12-16 17:32:53 - oteldemo.AdService - Served 1 ads for context keys [assembly] in 0 ms trace_id=ce0f3d6fec54341e56bbf1908086f083 span_id=fce41fde9e17b987 trace_flags=01 ","2026-12-16T17:32:54.846128013Z 2026-12-16 17:32:54 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=a5412a0adf34dc3324af3962ab9778c4 span_id=e5a70310bae96154 trace_flags=01 ","2026-12-16T17:32:55.765536096Z 2026-12-16 17:32:55 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=c5621a171c45b3f0add3ac432a5cc3aa span_id=a0c337fe034102d3 trace_flags=01 ","2026-12-16T17:33:00.375450751Z 2026-12-16 17:33:00 - oteldemo.AdService - Served 1 ads for context keys [telescopes] in 1 ms trace_id=49e7246b307f11d0d50f1f589b573a45 span_id=7de0cd79f45fe680 trace_flags=01 ","2026-12-16T17:33:05.408566378Z 2026-12-16 17:33:05 - oteldemo.AdService - Served 2 random ads in 8 ms trace_id=50166ad94f32bd5dd8f1b64362dff675 span_id=c48e3f6a451979e8 trace_flags=01 ","2026-12-16T17:33:08.435532088Z 2026-12-16 17:33:08 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 2 ms trace_id=5ab7041b17a767515515010a0d0a8b82 span_id=47a2041d945dd600 trace_flags=01 ","2026-12-16T17:33:09.106143047Z 2026-12-16 17:33:09 - oteldemo.AdService - Served 1 ads for context keys [binoculars] in 0 ms trace_id=3eccad1fc32116ab66b5796b144a4d81 span_id=32f1869ea165032f trace_flags=01 "],"note":"output truncated: showing the newest 14 of 50 lines (limit 60 lines / 3000 characters)"}
+=== FINDING ===
+{
+  "likely_cause": "The ad service is consuming 396% CPU (370x its baseline of 1.07%) with no corresponding increase in request load, latency, or errors, indicating a runaway CPU condition (e.g., busy-wait/GC thrash) in the ad service itself.",
+  "service": "ad",
+  "confidence": "medium",
+  "evidence": [
+    "ad cpu: now 396.0% of one core vs baseline 1.07% (370.5x), rising, first abnormal at 17:31Z",
+    "ad memory: 67.1% of limit, flat, normal (not near 128MB heap limit)",
+    "ad traces: 0 of 299 failed (0%), requests served in 0-8ms",
+    "ad request rate tiny (~0.375 req/s), no errors or crashes in output",
+    "frontend latency_p95: 339ms, within normal range 196-360ms (alert symptom absent)",
+    "product-catalog metrics all normal (latency 373ms, error 0%, cpu 31%)",
+    "no recent changes in last 120 min"
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "none",
+  "target": "",
+  "reason": "no fix proposed: the investigation was stopped early (tool-call limit reached (12)); a person should review the finding"
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "ad cpu: now 396.0% of one core vs baseline 1.07% (370.5x), rising, first abnormal at 17:31Z",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "ad memory: 67.1% of limit, flat, normal (not near 128MB heap limit)",
+      "grounded": false,
+      "missing": [
+        "128"
+      ]
+    },
+    {
+      "text": "ad traces: 0 of 299 failed (0%), requests served in 0-8ms",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "ad request rate tiny (~0.375 req/s), no errors or crashes in output",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "frontend latency_p95: 339ms, within normal range 196-360ms (alert symptom absent)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "product-catalog metrics all normal (latency 373ms, error 0%, cpu 31%)",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "no recent changes in last 120 min",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 6,
+  "total": 7,
+  "unchecked": 0,
+  "rate": 0.857
+}

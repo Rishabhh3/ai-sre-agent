@@ -1,0 +1,34 @@
+{
+ "deepseek-v4-pro-think-off": {
+  "runs": 42,
+  "cases": 14,
+  "k": 3,
+  "passed": 37,
+  "pass@1": 0.8809523809523809,
+  "pass@1_ci95": [
+   0.7499931819289246,
+   0.9480627323498091
+  ],
+  "pass^k": 0.7142857142857143,
+  "pass@k": 1.0,
+  "consistent": 0.7142857142857143,
+  "fault_pass": 0.8484848484848485,
+  "fault_right_service": 0.9393939393939394,
+  "false_alarm_pass": 1.0,
+  "wrong_fix": 0.023809523809523808,
+  "grounded": 0.9943502824858758,
+  "judge": 1.7619047619047619,
+  "judge_evidence_supports": 0.8333333333333334,
+  "judged": 42,
+  "tool_calls": 5.904761904761905,
+  "tokens": 38293.666666666664,
+  "cost_usd_per_run": 0.015980690476190475,
+  "cost_usd_total": 0.671189,
+  "seconds_median": 25.95,
+  "errors": 0,
+  "replayed_after_api_error": 0,
+  "replay_exact": 0.9909638554216867,
+  "replay_approximate": 3,
+  "replay_miss": 0
+ }
+}

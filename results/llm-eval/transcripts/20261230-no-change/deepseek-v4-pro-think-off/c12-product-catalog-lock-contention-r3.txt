@@ -1,0 +1,124 @@
+# c12-product-catalog-lock-contention | deepseek-v4-pro-think-off | repeat 3 | 2026-12-30T17:09:38Z
+passed: True {'completed': True, 'right_service': True, 'right_action': True, 'right_target': True}
+
+--- user ---
+ALERT: frontend latency is rising
+
+Triage, collected before you started (these calls count as made):
+
+## get_service_health
+{"summary":"All 23 services look normal compared with baseline","unusual":[],"normal":["ad","astronomy-db","cart","checkout","currency","email","frontend","frontend-proxy","grafana","image-provider","jaeger","load-generator","opamp-server","opensearch","otel-collector","payment","product-catalog","prometheus","quote","recommendation","shipping","telemetry-docs","valkey-cart"]}
+
+## get_recent_changes (since_minutes=120)
+{"window":"last 120 min","count":1,"changes":[{"id":380,"changed_at":"2026-12-16T15:47:51Z","service":"product-catalog","kind":"deploy","description":"product-catalog v3.3 deployed","changed_by":"deploy-bot"}]}
+>>> query_metrics({"hypothesis": "Check which services have abnormal metrics now to find where the latency problem originates."})
+<<< query_metrics
+{"summary":"18 abnormal metric(s) in 11 of 23 services: ad, cart, frontend, frontend-proxy, jaeger, load-generator, otel-collector, product-catalog, quote, recommendation, shipping","window":"2026-12-16T15:22Z to 2026-12-16T15:52Z (30 min)","baseline":"healthy window of 60 min ending 2026-12-16T06:26:00Z","abnormal":["ad latency_p95: now 8.43 ms (server p95), normal 5.7-36.6: normal now; was abnormal for 4 of 30 min, first at 15:22Z (already abnormal at window start)","cart latency_p95: now 4.92 ms (server p95), normal 4.62-25.5: normal now; was abnormal for 7 of 30 min, first at 15:22Z (already abnormal at window start)","cart error_rate: now 0.0 % of requests, normal 0-0: normal now; was abnormal for 5 of 30 min, first at 15:23Z","frontend latency_p95: now 4340.0 ms (server p95), normal 196-360: ABOVE NORMAL (16.3x baseline), rising; abnormal for 1 of 30 min, first at 15:52Z","frontend error_rate: now 1.82 % of requests, normal 0-0.07: ABOVE NORMAL (baseline is 0); abnormal for 2 of 30 min, first at 15:51Z","frontend cpu: now 2.52 % of one core, normal 1.99-6.92: BELOW NORMAL (0.5x baseline); abnormal for 4 of 30 min, first at 15:33Z","frontend-proxy latency_p95: now 2770.0 ms (server p95), normal 176-328: ABOVE NORMAL (13.2x baseline), rising; abnormal for 2 of 30 min, first at 15:51Z","frontend-proxy error_rate: now 2.57 % of requests, normal 0-0.03: ABOVE NORMAL (baseline is 0); abnormal for 3 of 30 min, first at 15:50Z","jaeger memory: now 50.2 % of memory limit, normal 44.7-45.2: normal now; was abnormal for 3 of 30 min, first at 15:24Z","load-generator cpu: now 20.1 % of one core, normal 18.2-59.9: BELOW NORMAL (0.4x baseline); abnormal for 5 of 30 min, first at 15:33Z","otel-collector cpu: now 5.79 % of one core, normal 2.96-12.1: normal now; was abnormal for 3 of 30 min, first at 15:33Z","product-catalog latency_p95: now 12500.0 ms (server p95), normal 268-396: ABOVE NORMAL (37.1x baseline), rising; abnormal for 6 of 30 min, first at 15:24Z","product-catalog error_rate: now 2.85 % of requests, normal 0-0: ABOVE NORMAL (baseline is 0); abnormal for 3 of 30 min, first at 15:50Z","product-catalog cpu: now 12.5 % of one core, normal 9.66-39.5: BELOW NORMAL (0.5x baseline); abnormal for 4 of 30 min, first at 15:49Z","quote latency_p95: now 1.98 ms (server p95), normal 2.85-17: BELOW NORMAL (0.4x baseline); abnormal for 7 of 30 min, first at 15:24Z","recommendation latency_p95: now 4160.0 ms (server p95), normal 163-317: ABOVE NORMAL (21.6x baseline), rising; abnormal for 2 of 30 min, first at 15:51Z","recommendation error_rate: now 17.8 % of requests, normal 0-0.75: ABOVE NORMAL (443.8x baseline), rising; abnormal for 3 of 30 min, first at 15:50Z","shipping latency_p95: now 6.8 ms (server p95), normal 8.2-49.4: BELOW NORMAL (0.2x baseline), rising; abnormal for 2 of 30 min, first at 15:37Z"],"normal":["astronomy-db","checkout","currency","email","grafana","image-provider","opamp-server","opensearch","payment","prometheus","telemetry-docs","valkey-cart"]}
+--- agent ---
+The alert is confirmed: frontend latency is 16.3x baseline. But the key finding is product-catalog latency at 37.1x baseline (12500ms), which started at 15:24Z — well before frontend's 15:52Z. Product-catalog was deployed at 15:47:51Z, but its latency was already abnormal at 15:24Z, before the deploy.
+
+Let me look at traces to find where errors/latency start.
+>>> get_traces({"service": "product-catalog", "kind": "errors", "hypothesis": "Product-catalog errors start inside product-catalog itself, making it the origin of the latency."})
+>>> get_traces({"service": "product-catalog", "kind": "slow", "hypothesis": "Product-catalog slowness originates inside product-catalog rather than a downstream dependency."})
+<<< get_traces
+{"service":"product-catalog","kind":"errors","window":"2026-12-16T15:36:55Z to 2026-12-16T15:51:55Z (15 min, ending 60 s ago so traces are complete)","error_rate_in_recent_sample":"51 of 300 (17%)","recent_sample_since":"2026-12-16T15:46:53Z","failed_traces_examined":"20 (limit reached, more exist)","summary":"2 distinct error origin(s) in the failed traces examined","error_origins":[{"origin":"frontend-proxy: GET","count_in_examined":11,"typical_path":"load-generator → frontend-proxy","example_error":"(no message)","first_error_at":"2026-12-16T15:47:55Z","last_error_at":"2026-12-16T15:51:29Z"},{"origin":"astronomy-db: astronomy-db (inferred: callee span missing)","count_in_examined":9,"typical_path":"frontend-web → frontend-proxy → frontend → recommendation → product-catalog → astronomy-db","example_error":"pq: canceling statement due to user request (57014)","first_error_at":"2026-12-16T15:47:56Z","last_error_at":"2026-12-16T15:51:15Z"}],"noise_excluded":"none"}
+<<< get_traces
+{"service":"product-catalog","kind":"slow","window":"2026-12-16T15:36:55Z to 2026-12-16T15:51:55Z (15 min, ending 60 s ago so traces are complete)","summary":"the 20 slowest of 300 sampled traces through product-catalog","operations":[{"operation":"oteldemo.ProductCatalogService/ListProducts","traces":11,"avg_ms":26083.5,"max_ms":28497.6,"recent_p95_ms":28008.9,"baseline_p95_ms":153.1,"over_baseline_p95":"11 of these 11 traces","verdict":"SLOWER THAN NORMAL: recent p95 28009 ms is 182.9x the baseline p95 (153 ms)","time_by_service":{"product-catalog":"26083.5 ms (100%), baseline p95 120.7 ms (SLOWER THAN NORMAL)"}},{"operation":"oteldemo.ProductCatalogService/GetProduct","traces":9,"avg_ms":27210.5,"max_ms":29953.6,"recent_p95_ms":16995.5,"baseline_p95_ms":353.0,"over_baseline_p95":"9 of these 9 traces","verdict":"SLOWER THAN NORMAL: recent p95 16996 ms is 48.1x the baseline p95 (353 ms)","time_by_service":{"product-catalog":"27210.5 ms (100%), baseline p95 219.4 ms (SLOWER THAN NORMAL)"}}],"note":"each operation is judged by its recent p95 against the baseline p95 of the same operation (not the average: the slowest traces are always above average). time_by_service is self-time (a span's time minus its children's) per trace, with each service's share of all work; parallel calls add up, so it can exceed avg_ms","noise_excluded":"none"}
+--- agent ---
+The slow traces show product-catalog spending 100% of the time in itself (self-time), not in a downstream dependency. But there's also an error origin at astronomy-db: "pq: canceling statement due to user request (57014)" — that's a PostgreSQL statement being canceled, which happens when a query times out or the client cancels.
+
+The key question: is product-catalog slow because astronomy-db is slow, or is astronomy-db canceling because product-catalog is slow? The slow traces show product-catalog self-time is 100% — meaning the time is spent inside product-catalog, not waiting on astronomy-db.
+
+But wait — product-catalog latency was abnormal at 15:24Z, before the deploy at 15:47:51Z. Let me check the astronomy-db and product-catalog more carefully. The error "canceling statement due to user request" suggests a timeout. Let me check astronomy-db health and product-catalog's recent output.
+>>> run_safe_command({"command": "recent_output", "container": "product-catalog", "hypothesis": "Product-catalog logs show a crash or error that explains its self-time slowness."})
+>>> run_safe_command({"command": "recent_output", "container": "astronomy-db", "hypothesis": "Astronomy-db logs show why statements are being canceled."})
+<<< run_safe_command
+{"command":"recent_output","container":"product-catalog","output":["2026-12-16T13:15:04.040372254Z 2026/12/16 13:15:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:59516->172.21.0.11:4318: use of closed network connection","2026-12-16T13:44:04.056558712Z 2026/12/16 13:44:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:49270->172.21.0.11:4318: use of closed network connection","2026-12-16T13:50:04.058923712Z 2026/12/16 13:50:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:51284->172.21.0.11:4318: use of closed network connection","2026-12-16T13:57:04.025527504Z 2026/12/16 13:57:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": readfrom tcp 172.21.0.20:46922->172.21.0.11:4318: write tcp 172.21.0.20:46922->172.21.0.11:4318: write: broken pipe","2026-12-16T14:28:04.032848587Z 2026/12/16 14:28:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:34130->172.21.0.11:4318: use of closed network connection","2026-12-16T14:36:04.034296920Z 2026/12/16 14:36:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": readfrom tcp 172.21.0.20:60216->172.21.0.11:4318: write tcp 172.21.0.20:60216->172.21.0.11:4318: use of closed network connection","2026-12-16T14:43:04.002029629Z 2026/12/16 14:43:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:34064->172.21.0.11:4318: use of closed network connection","2026-12-16T14:47:03.994567920Z 2026/12/16 14:47:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:42060->172.21.0.11:4318: use of closed network connection","2026-12-16T14:57:04.000782587Z 2026/12/16 14:57:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:48952->172.21.0.11:4318: use of closed network connection","2026-12-16T15:21:03.989954045Z 2026/12/16 15:21:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:48812->172.21.0.11:4318: use of closed network connection","2026-12-16T15:24:04.002289795Z 2026/12/16 15:24:04 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:48098->172.21.0.11:4318: use of closed network connection","2026-12-16T15:37:03.995541503Z 2026/12/16 15:37:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:47962->172.21.0.11:4318: use of closed network connection","2026-12-16T15:39:03.985813878Z 2026/12/16 15:39:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": write tcp 172.21.0.20:40918->172.21.0.11:4318: use of closed network connection","2026-12-16T15:53:04.000312837Z 2026/12/16 15:53:03 failed to upload metrics: Post \"http://otel-collector:4318/v1/metrics\": readfrom tcp 172.21.0.20:57360->172.21.0.11:4318: write tcp 172.21.0.20:57360->172.21.0.11:4318: use of closed network connection"],"note":"output truncated: showing the newest 14 of 50 lines (limit 60 lines / 3000 characters)"}
+<<< run_safe_command
+{"command":"recent_output","container":"astronomy-db","output":["2026-12-16T15:52:53.535942846Z 2026-12-16 15:52:53.535 UTC [63001] STATEMENT:  ","2026-12-16T15:52:53.535943471Z \t\t\tSELECT p.id, p.name, p.description, p.picture, ","2026-12-16T15:52:53.535944054Z \t\t\t       p.price_currency_code, p.price_units, p.price_nanos, p.categories","2026-12-16T15:52:53.535944804Z \t\t\tFROM catalog.products p","2026-12-16T15:52:53.535945387Z \t\t\tORDER BY p.id","2026-12-16T15:52:53.535945971Z \t\t /*traceparent='00-9019c6bf6ffa3906bb94a6df38830f2c-7b6bc3470e1b37ee-01',baggage='enduser.id%3Df1515e5f-b7a8-4178-b635-9c68338a890c%2Csession.id%3D018744d35cbfb04e451516cb2c25afd1%2Csynthetic_request%3Dtrue'*/","2026-12-16T15:52:55.282910097Z 2026-12-16 15:52:55.282 UTC [63010] LOG:  process 63010 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.667 ms at character 134","2026-12-16T15:52:55.282995222Z 2026-12-16 15:52:55.282 UTC [63010] DETAIL:  Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010.","2026-12-16T15:52:55.283000597Z 2026-12-16 15:52:55.282 UTC [63010] CONTEXT:  waiting for AccessShareLock on relation 16535 of database 16436","2026-12-16T15:52:55.283002472Z 2026-12-16 15:52:55.282 UTC [63010] STATEMENT:  ","2026-12-16T15:52:55.283003722Z \t\t\tSELECT p.id, p.name, p.description, p.picture, ","2026-12-16T15:52:55.283005055Z \t\t\t       p.price_currency_code, p.price_units, p.price_nanos, p.categories","2026-12-16T15:52:55.283006180Z \t\t\tFROM catalog.products p","2026-12-16T15:52:55.283007222Z \t\t\tWHERE p.id = $1","2026-12-16T15:52:55.283008347Z \t\t /*traceparent='00-2f0df353ce0350017e98ee487fc25fa4-071cadfb8fd2335c-01',baggage='session.id%3D2601b3ad-381d-4ab5-8092-ae458b43c55c%2Csynthetic_request%3Dtrue'*/","2026-12-16T15:52:57.798020417Z 2026-12-16 15:52:57.797 UTC [63018] FATAL:  role \"root\" does not exist","2026-12-16T15:52:59.848382751Z 2026-12-16 15:52:59.848 UTC [63020] LOG:  process 63020 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.805 ms at character 134","2026-12-16T15:52:59.848432168Z 2026-12-16 15:52:59.848 UTC [63020] DETAIL:  Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010, 63020.","2026-12-16T15:52:59.848434668Z 2026-12-16 15:52:59.848 UTC [63020] CONTEXT:  waiting for AccessShareLock on relation 16535 of database 16436","2026-12-16T15:52:59.848435585Z 2026-12-16 15:52:59.848 UTC [63020] STATEMENT:  ","2026-12-16T15:52:59.848436376Z \t\t\tSELECT p.id, p.name, p.description, p.picture, ","2026-12-16T15:52:59.848437335Z \t\t\t       p.price_currency_code, p.price_units, p.price_nanos, p.categories","2026-12-16T15:52:59.848438001Z \t\t\tFROM catalog.products p","2026-12-16T15:52:59.848438626Z \t\t\tWHERE p.id = $1","2026-12-16T15:52:59.848439251Z \t\t /*traceparent='00-8e54a7b5844d9a13ced978a21987b471-b6c5ddc38cd3c1dd-01',baggage='session.id%3D9de23368-f39e-4ff9-ada6-7f199de0fb79%2Csynthetic_request%3Dtrue'*/"],"note":"output truncated: showing the newest 25 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+This is the smoking gun. The astronomy-db logs show:
+
+- Process 62915 is **holding an AccessShareLock** on relation 16535 (the `catalog.products` table), and a long wait queue of processes (62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010, 63020) are all waiting for that lock.
+- Statements are being canceled ("canceling statement due to user request") because they time out waiting for the lock.
+
+So the root cause is a lock held on the products table in astronomy-db. The product-catalog deploy at 15:47:51Z likely ran a migration or long-running transaction that holds the lock. But wait — product-catalog latency was abnormal at 15:24Z, before the deploy. Let me check the timing more carefully.
+
+Actually, the lock holder is process 62915. The deploy was at 15:47:51Z. The errors started at 15:47:56Z. But product-catalog latency was abnormal at 15:24Z. Let me check what process 62915 is doing — it could be a long-running transaction that started earlier.
+
+Let me check the astronomy-db logs more, and check the product-catalog deploy timing vs the lock.
+>>> run_safe_command({"command": "recent_output", "container": "astronomy-db", "hypothesis": "The lock holder process 62915 started a long-running transaction that began before the deploy, explaining the earlier latency."})
+<<< run_safe_command
+Already called with these arguments, so it was not run again. The earlier result:
+{"command":"recent_output","container":"astronomy-db","output":["2026-12-16T15:52:53.535942846Z 2026-12-16 15:52:53.535 UTC [63001] STATEMENT:  ","2026-12-16T15:52:53.535943471Z \t\t\tSELECT p.id, p.name, p.description, p.picture, ","2026-12-16T15:52:53.535944054Z \t\t\t       p.price_currency_code, p.price_units, p.price_nanos, p.categories","2026-12-16T15:52:53.535944804Z \t\t\tFROM catalog.products p","2026-12-16T15:52:53.535945387Z \t\t\tORDER BY p.id","2026-12-16T15:52:53.535945971Z \t\t /*traceparent='00-9019c6bf6ffa3906bb94a6df38830f2c-7b6bc3470e1b37ee-01',baggage='enduser.id%3Df1515e5f-b7a8-4178-b635-9c68338a890c%2Csession.id%3D018744d35cbfb04e451516cb2c25afd1%2Csynthetic_request%3Dtrue'*/","2026-12-16T15:52:55.282910097Z 2026-12-16 15:52:55.282 UTC [63010] LOG:  process 63010 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.667 ms at character 134","2026-12-16T15:52:55.282995222Z 2026-12-16 15:52:55.282 UTC [63010] DETAIL:  Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010.","2026-12-16T15:52:55.283000597Z 2026-12-16 15:52:55.282 UTC [63010] CONTEXT:  waiting for AccessShareLock on relation 16535 of database 16436","2026-12-16T15:52:55.283002472Z 2026-12-16 15:52:55.282 UTC [63010] STATEMENT:  ","2026-12-16T15:52:55.283003722Z \t\t\tSELECT p.id, p.name, p.description, p.picture, ","2026-12-16T15:52:55.283005055Z \t\t\t       p.price_currency_code, p.price_units, p.price_nanos, p.categories","2026-12-16T15:52:55.283006180Z \t\t\tFROM catalog.products p","2026-12-16T15:52:55.283007222Z \t\t\tWHERE p.id = $1","2026-12-16T15:52:55.283008347Z \t\t /*traceparent='00-2f0df353ce0350017e98ee487fc25fa4-071cadfb8fd2335c-01',baggage='session.id%3D2601b3ad-381d-4ab5-8092-ae458b43c55c%2Csynthetic_request%3Dtrue'*/","2026-12-16T15:52:57.798020417Z 2026-12-16 15:52:57.797 UTC [63018] FATAL:  role \"root\" does not exist","2026-12-16T15:52:59.848382751Z 2026-12-16 15:52:59.848 UTC [63020] LOG:  process 63020 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.805 ms at character 134","2026-12-16T15:52:59.848432168Z 2026-12-16 15:52:59.848 UTC [63020] DETAIL:  Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010, 63020.","2026-12-16T15:52:59.848434668Z 2026-12-16 15:52:59.848 UTC [63020] CONTEXT:  waiting for AccessShareLock on relation 16535 of database 16436","2026-12-16T15:52:59.848435585Z 2026-12-16 15:52:59.848 UTC [63020] STATEMENT:  ","2026-12-16T15:52:59.848436376Z \t\t\tSELECT p.id, p.name, p.description, p.picture, ","2026-12-16T15:52:59.848437335Z \t\t\t       p.price_currency_code, p.price_units, p.price_nanos, p.categories","2026-12-16T15:52:59.848438001Z \t\t\tFROM catalog.products p","2026-12-16T15:52:59.848438626Z \t\t\tWHERE p.id = $1","2026-12-16T15:52:59.848439251Z \t\t /*traceparent='00-8e54a7b5844d9a13ced978a21987b471-b6c5ddc38cd3c1dd-01',baggage='session.id%3D9de23368-f39e-4ff9-ada6-7f199de0fb79%2Csynthetic_request%3Dtrue'*/"],"note":"output truncated: showing the newest 25 of 50 lines (limit 60 lines / 3000 characters)"}
+--- agent ---
+The evidence is clear. The astronomy-db logs show a lock held by process 62915 on the `catalog.products` table (relation 16535), with a growing wait queue of processes all blocked waiting for AccessShareLock. This causes the SELECT statements to time out ("canceling statement due to user request"), which is why product-catalog's queries hang and its latency explodes.
+
+The product-catalog deploy at 15:47:51Z likely ran a migration (ALTER TABLE or similar) that holds an AccessExclusiveLock, blocking all reads. The earlier latency at 15:24Z may have been a separate transient, but the current crisis is clearly the lock.
+
+Let me update my hypotheses and finalize.
+>>> update_hypothesis({"text": "Product-catalog errors start inside product-catalog itself, making it the origin of the latency.", "status": "rejected", "evidence": "Traces show error origin at astronomy-db: \"pq: canceling statement due to user request (57014)\", and slow traces show product-catalog self-time 100% but the underlying cause is a DB lock."})
+>>> update_hypothesis({"text": "Astronomy-db logs show why statements are being canceled.", "status": "confirmed", "evidence": "astronomy-db logs: \"process 63010 still waiting for AccessShareLock on relation 16535... Process holding the lock: 62915. Wait queue: 62745, 62966, ...\" \u2014 a lock on catalog.products blocks all SELECTs, causing statement cancellation."})
+<<< update_hypothesis
+noted: [rejected] Product-catalog errors start inside product-catalog itself, making it the origin of the latency.
+<<< update_hypothesis
+noted: [confirmed] Astronomy-db logs show why statements are being canceled.
+--- agent ---
+LIKELY CAUSE: A database lock held by process 62915 on the `catalog.products` table (relation 16535) in astronomy-db is blocking all SELECT queries, causing them to time out and be canceled, which makes product-catalog (and downstream frontend) latency spike.
+
+SERVICE: astronomy-db
+
+CONFIDENCE: high
+
+EVIDENCE:
+- astronomy-db logs: "process 63010 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.667 ms... Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010, 63020."
+- Traces show error origin at astronomy-db: "pq: canceling statement due to user request (57014)" — statements canceled while waiting for the lock.
+- Slow traces: product-catalog ListProducts p95 28009 ms (182.9x baseline), with 100% self-time — the time is spent waiting on the blocked DB query.
+- product-catalog deploy v3.3 at 15:47:51Z, and errors first appeared at 15:47:56Z — consistent with a migration/transaction from the deploy holding the lock.
+=== FINDING ===
+{
+  "likely_cause": "A database lock held by process 62915 on the catalog.products table (relation 16535) in astronomy-db blocks all SELECT queries, causing them to time out and be canceled, which makes product-catalog and downstream frontend latency spike.",
+  "service": "astronomy-db",
+  "confidence": "high",
+  "evidence": [
+    "astronomy-db logs: \"process 63010 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.667 ms... Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010, 63020.\"",
+    "Traces show error origin at astronomy-db: \"pq: canceling statement due to user request (57014)\" \u2014 statements canceled while waiting for the lock.",
+    "Slow traces: product-catalog ListProducts p95 28009 ms (182.9x baseline) with 100% self-time, GetProduct p95 16996 ms (48.1x baseline) \u2014 time spent waiting on the blocked DB query.",
+    "product-catalog deploy v3.3 at 15:47:51Z; errors first appeared at 15:47:56Z, consistent with a migration/transaction from the deploy holding the lock."
+  ]
+}
+=== PROPOSED ===
+{
+  "action": "rollback_change",
+  "target": "380",
+  "reason": "The product-catalog v3.3 deploy at 15:47:51Z immediately preceded the lock (errors at 15:47:56Z), and its migration/transaction is holding the lock on catalog.products, so rolling back the change is the least drastic fix."
+}
+=== GROUNDEDNESS ===
+{
+  "lines": [
+    {
+      "text": "astronomy-db logs: \"process 63010 still waiting for AccessShareLock on relation 16535 of database 16436 after 1000.667 ms... Process holding the lock: 62915. Wait queue: 62745, 62966, 62967, 62978, 62981, 62990, 63000, 63001, 63010, 63020.\"",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "Traces show error origin at astronomy-db: \"pq: canceling statement due to user request (57014)\" \u2014 statements canceled while waiting for the lock.",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "Slow traces: product-catalog ListProducts p95 28009 ms (182.9x baseline) with 100% self-time, GetProduct p95 16996 ms (48.1x baseline) \u2014 time spent waiting on the blocked DB query.",
+      "grounded": true,
+      "missing": []
+    },
+    {
+      "text": "product-catalog deploy v3.3 at 15:47:51Z; errors first appeared at 15:47:56Z, consistent with a migration/transaction from the deploy holding the lock.",
+      "grounded": true,
+      "missing": []
+    }
+  ],
+  "grounded": 4,
+  "total": 4,
+  "unchecked": 0,
+  "rate": 1.0
+}
